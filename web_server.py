@@ -3190,6 +3190,9 @@ async def tracking_fedex_email_accept_all(req: dict):
     return result
 
 
+from aftercare_bridge import router as aftercare_router
+app.include_router(aftercare_router)
+
 # ---------- 页面 ----------
 
 @app.get("/price-workspace/", include_in_schema=False)

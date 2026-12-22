@@ -397,6 +397,7 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
 </style>
+<link rel="stylesheet" href="/aftercare-ui/panel.css">
 </head>
 <body>
 <button id="deskSkip" class="desk-skip" type="button">跳到当前工作区</button>
@@ -417,6 +418,10 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
     <a id="amzTabTracking" class="amz-tab" href="#track17" role="tab" aria-controls="amzPanelTracking" aria-selected="false" tabindex="-1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h11v11H3zM14 10h4l3 4v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>
       <span><b>订单物流</b><small>17TRACK / FedEx</small></span>
+    </a>
+    <a id="amzTabAftercare" class="amz-tab" href="#aftercare" role="tab" aria-controls="amzPanelAftercare" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="1.6"/><path d="m4 7 8 6 8-6"/><path d="M8 15h5"/></svg>
+      <span><b>售后客服</b><small>Amazon US · 买家消息</small></span>
     </a>
   </nav>
   <div class="desk-sidebar-foot">
@@ -841,8 +846,138 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
     </dialog>
   </div>
 </section>
+<section id="amzPanelAftercare" class="wrap amz-page ac-page" role="tabpanel" aria-labelledby="amzTabAftercare" hidden tabindex="-1">
+  <div class="desk-intro">
+    <div>
+      <h2 class="amz-heading">售后客服</h2>
+      <p class="amz-note">FOSSiBOT 的 Amazon US 售后：收取买家消息，按订单归案、归类，写下回复草稿；你核对后复制到 Seller Central 发送。这里只写草稿，不代发邮件。</p>
+    </div>
+    <span class="desk-context">Amazon US · 买家消息</span>
+  </div>
+
+  <div class="ac-strip">
+    <div class="ac-tabs" role="group" aria-label="售后视图">
+      <button type="button" class="ac-viewbtn is-on" data-ac-view="overview" aria-pressed="true">今日概览</button>
+      <button type="button" class="ac-viewbtn" data-ac-view="drafts" aria-pressed="false">回复草稿</button>
+      <button type="button" class="ac-viewbtn" data-ac-view="settings" aria-pressed="false">设置</button>
+    </div>
+    <div class="ac-strip-info">
+      <span id="rail-status">—</span>
+      <span id="topmeta">—</span>
+    </div>
+    <div class="ac-strip-actions">
+      <label class="ac-sitepick" for="site-filter">站点 <select id="site-filter"></select></label>
+      <button type="button" class="ghost sm" id="btn-refresh">刷新</button>
+      <button type="button" class="sm" id="btn-collect">立即采集</button>
+    </div>
+  </div>
+
+  <!-- ============ 今日概览 ============ -->
+  <div class="ac-view" id="ac-view-overview">
+    <div class="banner banner-warn" id="setup-banner" hidden><strong>还没接线。</strong> 去「设置 → 邮箱」填 IMAP 账号与授权码，然后点「立即采集」。</div>
+    <div class="ac-stats" id="stats"></div>
+    <div class="card">
+      <h2>归类分布 <span class="muted" id="cat-total">—</span></h2>
+      <div class="cat-chart" id="cat-chart"></div>
+    </div>
+    <div class="ac-grid-2">
+      <div class="card">
+        <h2>紧急分布 <span class="muted">按案件级别</span></h2>
+        <div class="levels" id="levels"></div>
+      </div>
+      <div class="card">
+        <h2>最近一次采集 <span class="muted" id="last-run">—</span></h2>
+        <pre class="log" id="ac-log">还没跑过采集。</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 回复草稿 ============ -->
+  <div class="ac-view" id="ac-view-drafts" hidden>
+    <div class="ac-drafts">
+      <div class="card ac-queue">
+        <h2>回复草稿 <span class="muted" id="drafts-count">—</span>
+          <span class="ac-queue-actions">
+            <button type="button" class="ghost sm" id="btn-expand-all" title="展开/收起所有客户分组">展开</button>
+            <button type="button" class="ghost sm" id="btn-gen-all" title="给当前筛选下的待写草稿生成正文">批量生成</button>
+          </span>
+        </h2>
+        <div id="draft-list" class="tree"></div>
+      </div>
+      <div class="card ac-editor" id="draft-editor">
+        <div class="empty">从左侧选一条草稿。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 设置 ============ -->
+  <div class="ac-view" id="ac-view-settings" hidden>
+    <div class="ac-settings">
+      <div class="card">
+        <h2>邮箱 · IMAP <span class="muted">收信</span></h2>
+        <div class="form">
+          <label>服务器<input id="f-imap-host" placeholder="imap.163.com" /></label>
+          <label class="narrow">端口<input id="f-imap-port" placeholder="993" /></label>
+          <label>账号<input id="f-imap-user" placeholder="you@163.com" /></label>
+          <label>授权码<input id="f-imap-pass" type="password" placeholder="留空表示不修改" /></label>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="ghost" id="btn-test-imap">测试连接</button>
+          <button type="button" class="ghost" id="btn-probe">扫描诊断</button>
+          <span class="muted" id="imap-result"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>回复方式 <span class="muted">只生成，不直发</span></h2>
+        <p class="hint-block" style="margin-top:0">
+          Amazon 买家消息不能靠回邮件代替，只能在 Seller Central 里回复。
+          所以这里只做「收集 → 归类 → 分析 → 生成回复」，「复制正文」把成品放进剪贴板，由你在后台发出。
+        </p>
+        <div class="form">
+          <label>发件域名过滤 <span class="hint">逗号分隔，写 marketplace.amazon 即含各站点</span>
+            <input id="f-senders" placeholder="marketplace.amazon" /></label>
+          <label>文件夹 <span class="hint">逗号分隔</span><input id="f-folders" placeholder="INBOX" /></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>回复模型 <span class="muted">AI 生成草稿</span></h2>
+        <div class="form">
+          <label>Base URL<input id="f-model-base" placeholder="https://api.openai.com/v1" /></label>
+          <label>模型名<input id="f-model-name" placeholder="gpt-4o-mini / deepseek-chat …" /></label>
+          <label>API Key<input id="f-model-key" type="password" placeholder="留空表示不修改" /></label>
+        </div>
+        <p class="hint-block">留空 = Agent 模式：草稿由对话里的助手按客服规范撰写，质量最高。填了则「AI 生成」按钮直接调模型。</p>
+      </div>
+
+      <div class="card">
+        <h2>来信翻译 <span class="muted">不走模型 · 按文本缓存</span></h2>
+        <p class="hint-block" style="margin-top:0">
+          气泡下方的中文译文由机器翻译生成：先走 Google 翻译接口，失败时退回 MyMemory，同一条文本只翻一次（缓存到 state/translate_cache.json）。不需要配置任何 key。
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>每日定时任务</h2>
+        <div class="form">
+          <label>每日采集时间（北京时间）<input id="f-collect-at" type="time" required /></label>
+          <label>跟踪起点<input id="f-window-start" type="date" /></label>
+        </div>
+        <label class="check"><input type="checkbox" id="f-auto-collect" />启用每日自动采集</label>
+        <p class="hint-block">保存设置后生效。采集邮件后，仅为 US 站生成回复草稿并翻译来信，不自动发送。工作台服务需保持运行；若错过时间，当日启动服务会补跑一次。</p>
+        <p class="hint-block" id="ac-schedule-result" role="status" style="overflow-wrap:anywhere"></p>
+      </div>
+    </div>
+    <div class="ac-savebar">
+      <button type="button" class="btn btn-accent" id="btn-save-config">保存设置</button>
+      <span class="muted" id="save-result"></span>
+    </div>
+  </div>
+</section>
 </main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/aftercare-ui/panel.js"></script>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -3127,12 +3262,15 @@ function amzInitSellerSprite() {
   refreshAccounts(); loadPool(); loadWatchlist(); loadSources(); loadRoutinePlan();
 }
 function amzShowPage() {
-  const amazon = window.location.hash === '#amazon', tracking = window.location.hash === '#track17';
-  $('amzPanelSellersprite').hidden = amazon || tracking; $('amzPanelAmazon').hidden = !amazon; $('amzPanelTracking').hidden = !tracking;
-  $('amzTabSellersprite').setAttribute('aria-selected', String(!amazon && !tracking));
+  const hash = window.location.hash;
+  const amazon = hash === '#amazon', tracking = hash === '#track17', aftercare = hash === '#aftercare';
+  $('amzPanelSellersprite').hidden = amazon || tracking || aftercare; $('amzPanelAmazon').hidden = !amazon; $('amzPanelTracking').hidden = !tracking; $('amzPanelAftercare').hidden = !aftercare;
+  $('amzTabSellersprite').setAttribute('aria-selected', String(!amazon && !tracking && !aftercare));
   $('amzTabAmazon').setAttribute('aria-selected', String(amazon)); $('amzTabTracking').setAttribute('aria-selected', String(tracking));
+  $('amzTabAftercare').setAttribute('aria-selected', String(aftercare));
   if (!amazon && amzSimpleState.timer !== null) { clearTimeout(amzSimpleState.timer); amzSimpleState.timer = null; }
-  if (amazon) { amzSimpleReload(); if (amzSimpleState.jobId && !amzSimpleState.polling) amzSimplePoll(); }
+  if (aftercare) { if (window.aftercareOnShow) window.aftercareOnShow(); }
+  else if (amazon) { amzSimpleReload(); if (amzSimpleState.jobId && !amzSimpleState.polling) amzSimplePoll(); }
   else if (tracking) trackingRefresh();
   else amzInitSellerSprite();
 }
@@ -3169,7 +3307,8 @@ $('manual-asins').addEventListener('input', () => {
   const contexts = {
     '#sellersprite': ['amzTabSellersprite', '选品研究'],
     '#amazon': ['amzTabAmazon', '竞品巡查'],
-    '#track17': ['amzTabTracking', '订单物流']
+    '#track17': ['amzTabTracking', '订单物流'],
+    '#aftercare': ['amzTabAftercare', '售后客服']
   };
   const narrow = window.matchMedia('(max-width: 800px)');
   function syncChrome() {

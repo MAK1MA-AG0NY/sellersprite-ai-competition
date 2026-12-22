@@ -1,0 +1,48 @@
+{
+  "_readme": [
+    "把这个文件复制为 config/config.json 再填写。",
+    "password 字段支持 env:变量名 写法，避免把授权码明文写在文件里。",
+    "网易邮箱：设置 -> POP3/SMTP/IMAP 里开启 IMAP 服务，并生成客户端授权码（不是登录密码）。",
+    "163/126/yeah 需要 send_id=true（不发送 ID 会报 Unsafe Login）。"
+  ],
+  "accounts": [
+    {
+      "id": "main",
+      "label": "售后主邮箱",
+      "folders": ["INBOX"],
+      "senders": ["marketplace.amazon.com"],
+      "imap": {
+        "host": "imap.163.com",
+        "port": 993,
+        "ssl": true,
+        "user": "your_account@163.com",
+        "password": "env:AMZ_IMAP_PASSWORD",
+        "send_id": true,
+        "id_before_login": true
+      },
+      "smtp": {
+        "host": "smtp.163.com",
+        "port": 465,
+        "ssl": true,
+        "user": "your_account@163.com",
+        "password": "env:AMZ_SMTP_PASSWORD",
+        "from_name": "FOSSiBOT Support"
+      }
+    }
+  ],
+  "tasks": {"auto_collect": false, "collect_at": "08:30"},
+  "model": {"base_url": "", "model": "", "api_key": "env:AFTERCARE_API_KEY"},
+  "window": {
+    "start": null,
+    "note": "start 为空时，首次运行自动取当天日期；此后只跟踪该日期及之后到达的邮件"
+  },
+  "reply": {
+    "default_via": "paste",
+    "note": "paste=只生成可粘贴到 Seller Central 的正文；smtp=直接回信给 marketplace.amazon.com 中转地址",
+    "require_approval": true
+  },
+  "paths": {
+    "data_dir": "data",
+    "state_dir": "state"
+  }
+}

@@ -1,0 +1,9 @@
+/home.local.txt
+/config/*
+!/config/config.example.json
+/data/
+/state/
+/tmp/
+/outbox/
+/fixtures/
+__pycache__/
