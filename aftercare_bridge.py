@@ -191,6 +191,46 @@ def current_schedule():
         return {'ok': False, 'message': str(exc)}
 
 
+@router.get('/api/aftercare/claims')
+def get_claims():
+    try:
+        _, paths = service().load()
+        import claims
+        return claims.list_claims(paths['state'])
+    except (Exception, SystemExit):
+        logging.exception('无法读取索赔清单')
+        return JSONResponse({'ok': False, 'message': '无法读取本地索赔清单，请检查售后配置'}, status_code=503)
+
+
+@router.post('/api/aftercare/claims/sync')
+def sync_claims():
+    try:
+        cfg, paths = service().load()
+        import claims
+        with writer(paths['state']) as acquired:
+            if not acquired:
+                return JSONResponse({'ok': False, 'message': '售后任务正在运行，请稍后重试'}, status_code=409)
+            return claims.sync(cfg, paths['state'])
+    except (Exception, SystemExit):
+        logging.exception('索赔同步失败')
+        return JSONResponse({'ok': False, 'message': '同步未完成。请检查邮箱连接后重试，已完成的批次会保留。'}, status_code=503)
+
+
+@router.get('/api/aftercare/claims/{claim_id}/body')
+def claim_body(claim_id: int):
+    headers = {'Cache-Control': 'no-store'}
+    try:
+        cfg, paths = service().load()
+        import claims
+        text = claims.read_claim_body(cfg, paths['state'], claim_id)
+        if text is None:
+            return JSONResponse({'ok': False, 'message': '邮箱中找不到匹配的原邮件，邮件可能已移动或删除。'}, status_code=404, headers=headers)
+        return JSONResponse({'ok': True, 'text': text}, headers=headers)
+    except (Exception, SystemExit):
+        logging.exception('无法读取索赔邮件正文')
+        return JSONResponse({'ok': False, 'message': '暂时无法读取邮件正文，请检查邮箱连接后重试。'}, status_code=503, headers=headers)
+
+
 def guarded_forward(method, path, query, body):
     if method == 'POST':
         try:

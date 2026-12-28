@@ -857,6 +857,7 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
     <div class="ac-tabs" role="group" aria-label="售后视图">
       <button type="button" class="ac-viewbtn is-on" data-ac-view="overview" aria-pressed="true">今日概览</button>
       <button type="button" class="ac-viewbtn" data-ac-view="drafts" aria-pressed="false">回复草稿</button>
+      <button type="button" class="ac-viewbtn" data-ac-view="claims" aria-pressed="false" aria-controls="ac-view-claims">A-to-z 索赔</button>
       <button type="button" class="ac-viewbtn" data-ac-view="settings" aria-pressed="false">设置</button>
     </div>
     <div class="ac-strip-info">
@@ -907,6 +908,37 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
       </div>
     </div>
   </div>
+
+  <!-- ============ A-to-z 索赔 ============ -->
+  <section class="ac-view ac-claims" id="ac-view-claims" aria-labelledby="ac-claims-title" hidden>
+    <div class="ac-claims-head">
+      <div>
+        <h2 id="ac-claims-title">A-to-z 索赔邮件</h2>
+        <p>Amazon.com 美国站归档自 2026-09-01 起。点订单号在表格内展开或收起历史邮件；同步不会回复或提交申诉。</p>
+      </div>
+      <div class="ac-claims-actions">
+        <span id="ac-claims-last" class="muted">上次同步：—</span>
+        <button type="button" class="sm" id="ac-claims-sync">同步索赔邮件</button>
+      </div>
+    </div>
+    <div class="ac-claims-filters">
+      <label>搜索 <input type="search" id="ac-claims-query" placeholder="订单号或邮件主题" /></label>
+      <label>月份 <select id="ac-claims-month"><option value="">全部月份</option></select></label>
+      <span id="ac-claims-count" class="muted"></span>
+    </div>
+    <p id="ac-claims-status" class="ac-claims-status" role="status" aria-live="polite"></p>
+    <div class="ac-claims-tablewrap" tabindex="0" role="region" aria-label="A-to-z 订单列表，可横向滚动">
+      <table class="ac-claims-table">
+        <thead><tr><th scope="col">订单号</th><th scope="col">最近更新（北京）</th><th scope="col">最新邮件主题</th><th scope="col">归档邮件</th></tr></thead>
+        <tbody id="ac-claims-rows"><tr><td colspan="4" class="empty">正在加载归档…</td></tr></tbody>
+      </table>
+    </div>
+    <nav class="ac-claims-pages" aria-label="索赔邮件分页" id="ac-claims-pages" hidden>
+      <button class="ghost sm" type="button" id="ac-claims-prev">上一页</button>
+      <span class="muted" id="ac-claims-page" aria-live="polite"></span>
+      <button class="ghost sm" type="button" id="ac-claims-next">下一页</button>
+    </nav>
+  </section>
 
   <!-- ============ 设置 ============ -->
   <div class="ac-view" id="ac-view-settings" hidden>

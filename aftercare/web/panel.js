@@ -53,6 +53,7 @@ function filteredDrafts() {
 const VIEWS = {
   overview: { title: "今日概览", el: "#ac-view-overview" },
   drafts: { title: "回复草稿", el: "#ac-view-drafts" },
+  claims: { title: "A-to-z 索赔", el: "#ac-view-claims" },
   settings: { title: "设置", el: "#ac-view-settings" },
 };
 
@@ -687,6 +688,199 @@ async function saveSettings() {
   toast("设置已保存");
 }
 
+/* ---------------- A-to-z 索赔 ---------------- */
+const claimsPageSize = 25;
+let claimRows = [], claimGroups = [], claimPage = 0, claimsLoaded = false, claimsReading = null, claimsSyncing = false;
+const expandedClaims = new Set();
+
+function claimsStatus(text, bad = false) {
+  const status = $("#ac-claims-status");
+  status.textContent = text;
+  status.classList.toggle("is-error", bad);
+}
+
+function groupClaims(records) {
+  const groups = new Map();
+  for (const [index, record] of records.entries()) {
+    const orders = [...new Set(String(record.order || "").match(/\b\d{3}-\d{7}-\d{7}\b/g) || [])];
+    for (const order of orders.length ? orders : [""]) {
+      const key = order || `notice-${record.folder || ""}-${record.uid || index}`;
+      if (!groups.has(key)) groups.set(key, { key, order, records: [] });
+      groups.get(key).records.push(record);
+    }
+  }
+  // Input is already newest first, so both the groups and the timeline inherit that order.
+  return [...groups.values()];
+}
+
+function cleanClaimBody(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").replace(/\n(?:[^\S\n]*\n)+/g, "\n\n").trim();
+}
+
+function buildClaimTimeline(group) {
+  const list = document.createElement("ol");
+  list.className = "ac-claim-timeline";
+  list.setAttribute("aria-label", "邮件时间线（北京时间，最新在前）");
+  for (const record of group.records) {
+    const entry = document.createElement("li");
+    const when = document.createElement("p");
+    when.className = "ac-claim-when";
+    const time = document.createElement("time");
+    time.textContent = fmt(record.date);
+    when.append(time);
+    if (record.kind) {
+      const kind = document.createElement("span");
+      kind.className = "ac-claim-kind";
+      kind.textContent = record.kind;
+      when.append(kind);
+    }
+    const subject = document.createElement("h3");
+    subject.textContent = record.subject || "（无主题）";
+    const details = document.createElement("p");
+    details.className = "muted";
+    details.textContent = [record.folder && `文件夹：${record.folder}`, record.uid && `UID：${record.uid}`].filter(Boolean).join(" · ");
+    const content = document.createElement("details");
+    content.className = "ac-claim-mail";
+    const summary = document.createElement("summary");
+    summary.textContent = "邮件正文";
+    const body = document.createElement("div");
+    body.className = "ac-claim-mail-body";
+    body.setAttribute("aria-live", "polite");
+    content.append(summary, body);
+    let loading = false, loaded = false;
+    content.addEventListener("toggle", async () => {
+      if (!content.open || loading || loaded) return;
+      loading = true;
+      body.textContent = "正在读取邮件正文…";
+      const result = await api(`/api/aftercare/claims/${encodeURIComponent(record.id)}/body`);
+      loading = false;
+      loaded = result.ok;
+      body.textContent = result.ok ? (cleanClaimBody(result.text) || "这封邮件没有可显示的文字正文。")
+        : `${result.message || "无法读取邮件正文。"} 可收起后重新展开。`;
+    });
+    entry.append(when, subject, details, content);
+    list.append(entry);
+  }
+  return list;
+}
+
+function renderClaims() {
+  const query = $("#ac-claims-query").value.trim().toLowerCase();
+  const month = $("#ac-claims-month").value;
+  const matching = claimGroups.filter((group) => group.records.some((row) =>
+    (!month || String(row.date || "").startsWith(month)) &&
+    (!query || group.order.includes(query) || String(row.subject || "").toLowerCase().includes(query))));
+  const pages = Math.max(1, Math.ceil(matching.length / claimsPageSize));
+  claimPage = Math.min(Math.max(0, claimPage), pages - 1);
+  const orders = matching.filter((group) => group.order).length;
+  const notices = matching.length - orders;
+  $("#ac-claims-count").textContent = claimsLoaded ? `显示 ${orders} 个订单${notices ? `、${notices} 条独立通知` : ""}` : "";
+  $("#ac-claims-pages").hidden = pages === 1;
+  $("#ac-claims-page").textContent = `${claimPage + 1} / ${pages}`;
+  $("#ac-claims-prev").disabled = claimPage === 0;
+  $("#ac-claims-next").disabled = claimPage >= pages - 1;
+
+  const body = $("#ac-claims-rows");
+  body.replaceChildren();
+  if (!matching.length) {
+    const td = body.insertRow().insertCell();
+    td.colSpan = 4;
+    td.className = "empty";
+    td.textContent = !claimsLoaded ? (claimsReading ? "正在加载归档…" : "归档尚未载入。")
+      : claimRows.length ? "没有匹配的订单或独立通知。" : "暂未归档索赔邮件。可点击「同步索赔邮件」。";
+    return;
+  }
+  const first = claimPage * claimsPageSize;
+  for (const group of matching.slice(first, first + claimsPageSize)) {
+    const latest = group.records[0];
+    const row = body.insertRow();
+    row.className = "ac-claim-order-row";
+    const launch = document.createElement("button");
+    launch.type = "button";
+    launch.className = "ac-claim-open ghost sm";
+    launch.textContent = group.order || "独立通知";
+    launch.dataset.claimKey = group.key;
+    launch.setAttribute("aria-label", `查看${group.order ? `订单 ${group.order}` : `通知：${latest.subject || "无主题"}`}，${group.records.length} 封邮件`);
+    row.insertCell().append(launch);
+    row.insertCell().textContent = fmt(latest.date);
+    row.insertCell().textContent = latest.subject || "（无主题）";
+    row.insertCell().textContent = `${group.records.length} 封`;
+
+    const detail = body.insertRow();
+    detail.className = "ac-claim-inline-row";
+    const cell = detail.insertCell();
+    cell.colSpan = row.cells.length;
+    const panel = document.createElement("div");
+    panel.className = "ac-claim-inline";
+    panel.id = `ac-claim-inline-${row.sectionRowIndex}`;
+    const inner = document.createElement("div");
+    inner.className = "ac-claim-inline-inner";
+    panel.append(inner);
+    cell.append(panel);
+    launch.setAttribute("aria-controls", panel.id);
+    const setExpanded = (expanded) => {
+      if (expanded && !inner.firstChild) inner.append(buildClaimTimeline(group));
+      launch.setAttribute("aria-expanded", String(expanded));
+      detail.setAttribute("aria-hidden", String(!expanded));
+      panel.inert = !expanded;
+      panel.classList.toggle("is-open", expanded);
+    };
+    setExpanded(expandedClaims.has(group.key));
+    row.addEventListener("click", () => {
+      const expanded = !expandedClaims.has(group.key);
+      if (expanded) expandedClaims.add(group.key);
+      else expandedClaims.delete(group.key);
+      setExpanded(expanded);
+    });
+  }
+}
+
+function loadClaims() {
+  if (claimsReading) return claimsReading;
+  claimsReading = (async () => {
+    const data = await api("/api/aftercare/claims");
+    claimsReading = null;
+    if (!data.ok) {
+      claimsStatus(`读取索赔归档失败：${data.message || "请重新进入此页重试"}`, true);
+      renderClaims();
+      return false;
+    }
+    claimsLoaded = true;
+    claimRows = (Array.isArray(data.claims) ? data.claims.filter(Boolean) : [])
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    claimGroups = groupClaims(claimRows);
+    const filter = $("#ac-claims-month");
+    const previous = filter.value;
+    const months = [...new Set(claimRows.map((r) => String(r.date || "").slice(0, 7)))].filter((m) => /^\d{4}-\d{2}$/.test(m));
+    filter.replaceChildren(new Option("全部月份", ""), ...months.map((m) => new Option(m, m)));
+    filter.value = months.includes(previous) ? previous : "";
+    $("#ac-claims-last").textContent = "上次同步：" + (data.last_sync ? fmt(data.last_sync) + "（北京）" : "暂无记录");
+    renderClaims();
+    return true;
+  })();
+  if (!claimsLoaded) renderClaims();
+  return claimsReading;
+}
+
+async function syncClaims() {
+  if (claimsSyncing) return;
+  claimsSyncing = true;
+  const button = $("#ac-claims-sync");
+  button.disabled = true;
+  button.textContent = "同步中…";
+  claimsStatus("正在只读检查邮箱，可能需要几分钟。现有归档仍可查看。");
+  try {
+    const data = await api("/api/aftercare/claims/sync", {});
+    if (!data.ok) return claimsStatus(`同步失败：${data.message || "请稍后再试"}`, true);
+    if (claimsReading) await claimsReading;
+    if (await loadClaims()) claimsStatus(`同步完成：检查 ${data.checked ?? 0} 封，新增归档 ${data.added ?? 0} 封。`);
+  } finally {
+    claimsSyncing = false;
+    button.disabled = false;
+    button.textContent = "同步索赔邮件";
+  }
+}
+
 /* ---------------- 导航 ---------------- */
 function showView(name) {
   VIEW = name;
@@ -696,6 +890,11 @@ function showView(name) {
     b.setAttribute("aria-pressed", String(on));
   });
   Object.entries(VIEWS).forEach(([k, v]) => { $(v.el).hidden = k !== name; });
+  $(".ac-page").classList.toggle("ac-show-claims", name === "claims");
+  if (name === "claims" && !claimsSyncing) {
+    claimsStatus("");
+    loadClaims();
+  }
   if (name === "settings") fillSettings();
 }
 
@@ -703,6 +902,13 @@ function bind() {
   document.querySelectorAll(".ac-viewbtn").forEach((b) =>
     b.addEventListener("click", () => showView(b.dataset.acView))
   );
+
+  const refilterClaims = () => { claimPage = 0; renderClaims(); };
+  $("#ac-claims-query").addEventListener("input", refilterClaims);
+  $("#ac-claims-month").addEventListener("change", refilterClaims);
+  $("#ac-claims-prev").addEventListener("click", () => { claimPage--; renderClaims(); });
+  $("#ac-claims-next").addEventListener("click", () => { claimPage++; renderClaims(); });
+  $("#ac-claims-sync").addEventListener("click", syncClaims);
 
   $("#btn-refresh").addEventListener("click", async () => {
     await refresh();

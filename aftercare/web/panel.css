@@ -240,6 +240,72 @@
   background: #f7fafbf2; backdrop-filter: blur(6px);
 }
 
+/* ---------------- A-to-z 索赔 ---------------- */
+.ac-page.ac-show-claims .ac-strip-info, .ac-page.ac-show-claims .ac-strip-actions { display: none; }
+.ac-page .ac-claims { min-width: 0; margin-top: 22px; }
+.ac-page .ac-claims-head, .ac-page .ac-claims-filters {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+}
+.ac-page .ac-claims-head { align-items: flex-start; }
+.ac-page .ac-claims-head h2 { margin: 0; font-size: 18px; }
+.ac-page .ac-claims-head p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.ac-page .ac-claims-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ac-page .ac-claims-filters { justify-content: flex-start; margin: 16px 0 10px; }
+.ac-page .ac-claims-filters label { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.ac-page .ac-claims-filters input { width: 230px; max-width: 68vw; }
+.ac-page .ac-claims-filters select { width: auto; }
+.ac-page .ac-claims-status { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.ac-page .ac-claims-status:empty, .ac-page .ac-claims-pages[hidden] { display: none; }
+.ac-page .ac-claims-status.is-error { color: var(--red); }
+.ac-page .ac-claims-tablewrap { container-type: inline-size; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 7px; background: var(--card); }
+.ac-page .ac-claims-tablewrap:focus-visible { outline: 2px solid var(--ac-focus); outline-offset: 2px; }
+.ac-page .ac-claims-table { width: 100%; min-width: 670px; border-collapse: collapse; font-size: 13px; }
+.ac-page .ac-claims-table :is(th, td) { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); }
+.ac-page .ac-claims-table th { color: var(--muted); background: var(--ac-wash); font-size: 12px; white-space: nowrap; }
+.ac-page .ac-claims-table tbody tr:last-child td { border-bottom: 0; }
+.ac-page .ac-claims-table td:nth-child(-n+2) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ac-page .ac-claims-table td:nth-child(3) { width: 56%; overflow-wrap: anywhere; }
+.ac-page .ac-claims-table td:nth-child(4) { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ac-page .ac-claims-table td.empty { padding: 24px 12px; text-align: center; }
+.ac-page .ac-claims-pages { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; }
+.ac-page .ac-claim-order-row { cursor: pointer; }
+.ac-page .ac-claim-order-row:hover { background: var(--ac-wash); }
+.ac-page .ac-claim-open { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.ac-page .ac-claim-open::before {
+  content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg); transition: transform 180ms ease;
+}
+.ac-page .ac-claim-open[aria-expanded="true"]::before { transform: rotate(45deg); }
+.ac-page .ac-claims-table .ac-claim-inline-row td { padding: 0; border: 0; white-space: normal; }
+.ac-page .ac-claim-inline {
+  display: grid; grid-template-rows: 0fr; opacity: 0; background: var(--ac-wash);
+  transition: grid-template-rows 200ms ease, opacity 150ms ease;
+}
+.ac-page .ac-claim-inline.is-open { grid-template-rows: 1fr; opacity: 1; }
+.ac-page .ac-claim-inline-inner { min-height: 0; overflow: hidden; }
+.ac-page .ac-claim-open:focus-visible, .ac-page .ac-claim-inline summary:focus-visible { outline: 2px solid var(--ac-focus); outline-offset: 2px; }
+.ac-page .ac-claim-timeline {
+  box-sizing: border-box; max-width: min(100%, 100cqw); margin: 0;
+  list-style: none; padding: 13px 16px 10px 24px;
+}
+.ac-page .ac-claim-timeline li { position: relative; padding: 5px 0 18px 16px; border-left: 1px solid var(--line); }
+.ac-page .ac-claim-timeline li::before {
+  content: ""; position: absolute; top: 11px; left: -4px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--ac-focus);
+}
+.ac-page .ac-claim-timeline h3 { margin: 6px 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.ac-page .ac-claim-timeline p { margin: 0; overflow-wrap: anywhere; }
+.ac-page .ac-claim-when { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.ac-page .ac-claim-when time { font-variant-numeric: tabular-nums; }
+.ac-page .ac-claim-kind { padding: 1px 5px; background: var(--ac-wash); border-radius: 4px; }
+.ac-page .ac-claim-mail { margin-top: 8px; }
+.ac-page .ac-claim-mail summary { cursor: pointer; color: var(--text); font-size: 13px; font-weight: 600; }
+.ac-page .ac-claim-mail-body {
+  white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 7px;
+  padding: 10px 12px; background: var(--ac-wash); border: 1px solid var(--line-soft);
+  border-radius: 5px; font-size: 13px; line-height: 1.55;
+}
+
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 1180px) {
   .ac-page .ac-drafts { grid-template-columns: minmax(0, 1fr); }
@@ -251,6 +317,7 @@
 }
 @media (max-width: 700px) {
   .ac-page .ac-strip { padding: 10px 12px; }
+  .ac-page .ac-tabs { flex-wrap: wrap; max-width: 100%; }
   .ac-page .ac-strip-info { order: 3; flex-basis: 100%; }
   .ac-page .ac-strip-actions { margin-left: 0; order: 4; flex-basis: 100%; }
   .ac-page .ac-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -263,5 +330,6 @@
   .ac-page .ac-queue-actions { margin-left: 0; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ac-page .ac-claim-inline, .ac-page .ac-claim-open::before { transition: none; }
   .ac-page .seg, .ac-page .ac-viewbtn, .ac-page .order-copy, .ac-page .btn { transition: none !important; }
 }
