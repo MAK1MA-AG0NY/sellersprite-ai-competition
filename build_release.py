@@ -72,11 +72,25 @@ def build(browser_cache=None):
             "PYINSTALLER_CONFIG_DIR": str(work_root / "pyinstaller-cache"),
         }
         prepare_browsers(cache, layout, env, download=browser_cache is None)
+        preview = ROOT / 'frontend' / 'price-workspace'
+        npm = shutil.which('npm.cmd')
+        if not npm:
+            raise SystemExit('Node.js and npm are required to build the price workspace.')
+        if not (preview / 'node_modules' / '.bin' / 'vite.cmd').is_file():
+            subprocess.run([npm, 'ci'], cwd=preview, env=env, check=True)
+        subprocess.run([npm, 'run', 'build'], cwd=preview, env=env, check=True)
         subprocess.run([
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--noupx",
             "--name", APP_NAME, "--distpath", str(work / "app"), "--workpath", str(work / "work"),
             "--specpath", str(work), "--contents-directory", "_internal",
             "--add-data", f"{ROOT / 'web_index.html'}:.",
+            "--add-data", f"{preview / 'dist' / 'index.html'}:frontend/price-workspace/dist",
+            "--add-data", f"{ROOT / 'aftercare/web'}:aftercare/web",
+            "--add-data", f"{ROOT / 'aftercare/prompts'}:aftercare/prompts",
+            "--add-data", f"{ROOT / 'aftercare/config/config.example.json'}:aftercare/config",
+            "--add-data", f"{ROOT / 'aftercare/scripts/server.py'}:aftercare/scripts",
+            "--paths", str(ROOT / 'aftercare/scripts'),
+            "--hidden-import", "collect", "--hidden-import", "reply", "--hidden-import", "order_history",
             "--hidden-import", "uvicorn.protocols.http.h11_impl", "--hidden-import", "uvicorn.lifespan.on",
             "release_launcher.py",
         ], env=env, cwd=ROOT, check=True)

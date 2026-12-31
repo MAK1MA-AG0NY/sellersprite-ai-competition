@@ -7,3 +7,5 @@ et-xmlfile==2.0.0
 fastapi==0.141.1
 uvicorn[standard]==0.52.4
 tzdata>=2024.1
+Pillow>=11,<13
+pypdfium2>=4.30,<6
