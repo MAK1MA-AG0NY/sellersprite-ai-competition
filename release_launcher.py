@@ -46,6 +46,15 @@ def prepare_runtime():
     temp_dir.mkdir(parents=True, exist_ok=True)
     os.environ.update(PLAYWRIGHT_BROWSERS_PATH=str(browsers), TEMP=str(temp_dir), TMP=str(temp_dir))
     os.chdir(DATA_DIR)
+    settings = DATA_DIR / 'aftercare' / 'config' / 'config.json'
+    if not settings.exists():
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        example = ASSET_DIR / 'aftercare' / 'config' / 'config.example.json'
+        try:
+            with settings.open('xb') as stream:
+                stream.write(example.read_bytes())
+        except FileExistsError:
+            pass
 
 
 async def check_browser():

@@ -15,6 +15,7 @@ import hashlib
 import html as html_lib
 import json
 import os
+import sys
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
@@ -24,6 +25,10 @@ from pathlib import Path
 CODE_ROOT = Path(__file__).resolve().parent.parent
 _home = CODE_ROOT / 'home.local.txt'
 PROJECT_ROOT = Path(_home.read_text(encoding='utf-8-sig').strip()).resolve() if _home.is_file() else CODE_ROOT
+if getattr(sys, 'frozen', False):
+    from app_paths import ASSET_DIR, DATA_DIR
+    CODE_ROOT = ASSET_DIR / 'aftercare'
+    PROJECT_ROOT = DATA_DIR / 'aftercare'
 TZ_LOCAL = timezone(timedelta(hours=8), 'Asia/Shanghai')
 
 ORDER_RE = re.compile(r"\b\d{3}-\d{7}-\d{7}\b")
