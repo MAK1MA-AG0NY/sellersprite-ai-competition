@@ -51,6 +51,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px
 .amz-tabs { display: flex; flex-direction: column; gap: 8px; position: relative; }
 .amz-tab { position: relative; display: flex; align-items: center; gap: 12px; border: 1px solid transparent; border-radius: 7px; padding: 15px 12px; color: #d4e3e8; text-decoration: none; }
 .amz-tab svg { flex: 0 0 20px; width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.amz-tab > span { min-width: 0; overflow-wrap: anywhere; }
 .amz-tab b { display: block; font-size: 14px; font-weight: 600; line-height: 1.5; }
 .amz-tab small { display: block; color: var(--rail-quiet); font-size: 11px; margin-top: 2px; }
 .amz-tab:hover { color: #fff; background: #224e5a; }
@@ -176,7 +177,7 @@ summary::marker { color: #7d9eab; }
 .amz-simple-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 11px; border-top: 1px dashed var(--line); }
 .amz-group-editor { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .amz-group-editor summary { color: #346273; font-size: 13px; font-weight: 500; }
-.amz-group-editor textarea { display: block; width: min(100%, 620px); height: 108px; min-height: 90px; max-height: 140px; resize: vertical; overflow-y: auto; margin: 12px 0; }
+.amz-group-editor textarea { display: block; width: min(100%, 620px); max-width: 100%; height: 108px; min-height: 90px; resize: both; overflow: auto; margin: 12px 0; }
 .amz-product-link { color: #265f78; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .amz-product-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .amz-product-fallback { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
@@ -267,7 +268,7 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
 .pill.man { background: #f0edf8; border-color: #dad2ee; color: #6d5498; }
 .pill.blk { background: #e7edf0; border-color: #d7e1e7; color: #637983; }
 .pill.blk b { text-decoration: line-through; }
-#wl-detail { display: none; margin-top: 10px; border: 1px solid var(--line); border-radius: 5px; padding: 12px; background: var(--wash); }
+#wl-detail { margin-top: 10px; border: 1px solid var(--line); border-radius: 5px; padding: 12px; background: var(--wash); }
 .wl-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; overflow-y: auto; margin-top: 9px; }
 .wl-chip { padding: 3px 8px; border: 1px solid #dae5eb; border-radius: 4px; background: #fff; color: #355868; font: 12px/1.8 var(--number-font); text-decoration: none; }
 .wl-chip:hover { border-color: #94b6c5; }
@@ -335,8 +336,8 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
   .desk-brand-mark { transform: scale(.8); transform-origin: left center; flex-basis: 28px; height: 34px; }
   .desk-brand b { font-size: 18px; }
   .desk-brand small { font-size: 11px; }
-  .amz-tabs { flex-direction: row; gap: 8px; width: 100%; padding-bottom: 14px; }
-  .amz-tab { flex: 1 1 0; justify-content: center; gap: 7px; padding: 11px 7px; }
+  .amz-tabs { flex-direction: row; flex-wrap: wrap; gap: 8px; width: 100%; padding-bottom: 14px; }
+  .amz-tab { flex: 1 1 90px; min-width: 0; justify-content: center; gap: 7px; padding: 11px 7px; }
   .amz-tab svg { flex-basis: 18px; width: 18px; height: 18px; }
   .amz-tab b { font-size: 13px; }
   .amz-tab small, .amz-tab[aria-selected=true]::before, .desk-sidebar-foot { display: none; }
@@ -398,6 +399,7 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
 }
 </style>
 <link rel="stylesheet" href="/aftercare-ui/panel.css">
+<link rel="stylesheet" href="/aftercare-ui/claim_agent.css">
 </head>
 <body>
 <button id="deskSkip" class="desk-skip" type="button">跳到当前工作区</button>
@@ -422,6 +424,10 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
     <a id="amzTabAftercare" class="amz-tab" href="#aftercare" role="tab" aria-controls="amzPanelAftercare" aria-selected="false" tabindex="-1">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="1.6"/><path d="m4 7 8 6 8-6"/><path d="M8 15h5"/></svg>
       <span><b>售后客服</b><small>Amazon US · 买家消息</small></span>
+    </a>
+    <a id="amzTabClaimAgent" class="amz-tab" href="#claim-agent" role="tab" aria-controls="amzPanelClaimAgent" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6l2 2h8v12H4zM8 12h8M8 15h6"/></svg>
+      <span><b>索赔处理</b><small>A-to-z / 拒付</small></span>
     </a>
   </nav>
   <div class="desk-sidebar-foot">
@@ -534,7 +540,7 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
       </div>
       <div id="bsr-captures" style="margin-top:6px;display:none;"></div>
       <div id="wl-list" class="asins-preview" style="display:none;"></div>
-      <div id="wl-detail"></div>
+      <div id="wl-detail-reveal" class="wb-list-reveal" hidden inert><div class="wb-list-clip"><div id="wl-detail"></div></div></div>
     </div>
     <div class="bar"><i id="bar"></i></div>
     <div class="muted" id="prog-text">尚未开始</div>
@@ -635,7 +641,7 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
       <div id="amzSimpleGroups" class="amz-group-chips" role="group" aria-label="选择竞品组"></div>
       <button id="amzSimpleGroupAdd" type="button" class="ghost amz-add-group" aria-label="新建竞品组" title="新建竞品组" disabled>+</button>
     </div>
-    <details id="amzGroupManagement" class="amz-group-management">
+    <details id="amzGroupManagement" class="amz-group-management wb-native-reveal">
       <summary>管理当前组</summary>
       <div class="amz-group-manage-actions">
         <button id="amzSimpleGroupRename" type="button" class="ghost sm" disabled>重命名</button>
@@ -653,9 +659,9 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
       <span id="amzSimpleRunAllMeta" class="muted">依序巡查所有已保存组；跨组重复 ASIN 只查询一次。</span>
     </div>
     <div id="amzSimpleStatus" class="amz-simple-status muted" role="status" aria-live="polite">正在读取竞品组…</div>
-    <details id="amzGroupEditor" class="amz-group-editor">
+    <details id="amzGroupEditor" class="amz-group-editor wb-native-reveal">
       <summary>编辑本组 ASIN 名单</summary>
-      <label for="amzSimpleAsins" class="amz-note">每行一个 ASIN，最多 20 个；可在下方框内竖向调整高度</label>
+      <label for="amzSimpleAsins" class="amz-note">每行一个 ASIN，最多 20 个；拖动编辑框右下角可调整宽度和高度</label>
       <textarea id="amzSimpleAsins" rows="3" maxlength="240" placeholder="例如：B0H4W51ZMH" spellcheck="false" disabled></textarea>
       <button id="amzSimpleAsinsSave" type="button" class="ghost" disabled>保存名单</button>
       <span id="amzSimpleAsinsMeta" class="muted"></span>
@@ -822,10 +828,10 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
         <tbody id="trackingOrdersBody"><tr><td colspan="9" class="muted">点击“刷新本地状态”加载；仅使用本地应用 API。</td></tr></tbody>
       </table>
     </div>
-    <div id="trackingEventsPanel" class="track-event-panel" hidden>
+    <div id="trackingEventsPanel" class="wb-list-reveal" hidden inert><div class="wb-list-clip"><div class="track-event-panel">
       <div class="flex" style="justify-content:space-between;"><b id="trackingEventsTitle">订单 / 运单事件</b><button id="trackingEventsClose" type="button" class="ghost sm" onclick="trackingCloseEvents()">收起</button></div>
       <ol id="trackingEventsList" class="track-event-list"></ol>
-    </div>
+    </div></div></div>
     <dialog id="trackingOrderDialog" class="track-order-dialog" aria-labelledby="trackingOrderDialogTitle">
       <div class="track-dialog-body">
         <div class="track-dialog-header">
@@ -857,6 +863,7 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
     <div class="ac-tabs" role="group" aria-label="售后视图">
       <button type="button" class="ac-viewbtn is-on" data-ac-view="overview" aria-pressed="true">今日概览</button>
       <button type="button" class="ac-viewbtn" data-ac-view="drafts" aria-pressed="false">回复草稿</button>
+      <button type="button" class="ac-viewbtn" data-ac-view="history" aria-pressed="false" aria-controls="ac-view-history">US 历史对话</button>
       <button type="button" class="ac-viewbtn" data-ac-view="claims" aria-pressed="false" aria-controls="ac-view-claims">A-to-z 索赔</button>
       <button type="button" class="ac-viewbtn" data-ac-view="settings" aria-pressed="false">设置</button>
     </div>
@@ -940,6 +947,19 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
     </nav>
   </section>
 
+  <!-- ============ US 历史对话 ============ -->
+  <section class="ac-view ac-history-archive" id="ac-view-history" aria-labelledby="ac-history-title" hidden>
+    <h2 id="ac-history-title">美国站历史对话</h2>
+    <p class="muted">查看本地已归档的订单往来，不限日期。点订单行展开邮件。</p>
+    <form id="ac-archive-search" class="ac-claims-filters">
+      <label>订单号 <input type="search" id="ac-archive-query" maxlength="19" placeholder="输入订单号或其中一段" /></label>
+      <button type="submit" class="ghost sm">查找</button>
+    </form>
+    <p id="ac-archive-status" class="muted" role="status"></p>
+    <div id="ac-archive-orders"></div>
+    <button type="button" class="ghost sm" id="ac-archive-more" hidden>加载更多订单</button>
+  </section>
+
   <!-- ============ 设置 ============ -->
   <div class="ac-view" id="ac-view-settings" hidden>
     <div class="ac-settings">
@@ -1005,9 +1025,42 @@ button.track-official-track-btn svg { width: 15px; height: 15px; fill: none; str
     </div>
   </div>
 </section>
+<section id="amzPanelClaimAgent" class="wrap amz-page ca-page" role="tabpanel" aria-labelledby="amzTabClaimAgent" hidden tabindex="-1">
+  <div class="desk-intro"><div><h2 class="amz-heading">索赔处理</h2><p class="amz-note">归拢案件往来、核验材料，再准备英文回复和证据包。这里不会提交申诉或发送邮件。</p></div><span class="desk-context">Amazon US</span></div>
+  <div class="ca-desk">
+    <aside class="ca-index" aria-label="案件目录">
+      <details class="ca-create">
+        <summary>新建案件</summary>
+        <form id="ca-create">
+          <label>从索赔邮件带入（可选）<select name="claim_id"><option value="">手工填写案件</option></select></label>
+          <label>订单号<input name="order" maxlength="19" pattern="[0-9]{3}-[0-9]{7}-[0-9]{7}" placeholder="000-0000000-0000000" required></label>
+          <label>案件类型<select name="kind"><option value="atoz">A-to-z 索赔</option><option value="chargeback">拒付</option></select></label>
+          <label>平台案件编号（可选）<input name="reference" maxlength="160"></label>
+          <label>初始备注（可选）<textarea name="notes" rows="2" maxlength="10000"></textarea></label>
+          <button type="submit" class="sm">创建案件</button>
+        </form>
+      </details>
+      <div class="ca-index-heading"><h3>案件目录</h3><button id="ca-refresh" type="button" class="ghost sm">刷新</button></div>
+      <div id="ca-cases"></div>
+    </aside>
+    <div class="ca-main">
+      <p id="ca-status" role="status" aria-live="polite" class="ca-status"></p>
+      <section class="ca-inbox" aria-labelledby="ca-inbox-title">
+        <header class="ca-inbox-head">
+          <div><h3 id="ca-inbox-title">索赔待办</h3><p>按订单查看。已胜诉订单保留在「全部」，提交前请核对 Seller Central。</p></div>
+          <button id="ca-check-mail" type="button" class="ghost sm">核对邮件正文</button>
+        </header>
+        <p id="ca-mail-progress" class="ca-order-reason" role="status"></p>
+        <div id="ca-inbox-list"></div>
+      </section>
+      <div id="ca-case"><p class="ca-empty">从左侧选择或新建案件。</p></div>
+    </div>
+  </div>
+</section>
 </main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="/aftercare-ui/panel.js"></script>
+<script src="/aftercare-ui/claim_agent.js"></script>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -1266,14 +1319,17 @@ async function pollRoutine() {
 
 let wlItems = [], wlOpen = null, wlBlocked = [];
 
+function setWorkbenchListOpen(panel, open) {
+  panel.hidden = !open;
+  panel.inert = !open;
+}
+
 function toggleWlDetail(source) {
   wlOpen = (wlOpen === source) ? null : source;
   const box = $('wl-detail');
-  if (!wlOpen) { box.style.display = 'none'; box.innerHTML = ''; }
-  else {
+  if (wlOpen) {
     const items = wlItems.filter(i => i.source === source);
     const isBlk = (wlBlocked || []).includes(source);
-    box.style.display = 'block';
     box.innerHTML = `<div class="flex" style="justify-content:space-between;">
         <b>${source} · ${items.length} 个 ASIN（点击编号直达 Amazon 页面）</b>
         <button class="sm ghost" onclick="toggleWlDetail('${source}')">收起</button>
@@ -1282,6 +1338,7 @@ function toggleWlDetail(source) {
         `<a class="wl-chip" href="https://www.amazon.com/dp/${i.asin}" target="_blank"
            title="${(i.note || '').replace(/"/g, '')}">${i.asin}</a>`).join('') + `</div>`;
   }
+  setWorkbenchListOpen($('wl-detail-reveal'), !!wlOpen);
   document.querySelectorAll('#wl-list .pill').forEach(p =>
     p.classList.toggle('active', p.getAttribute('data-src') === wlOpen));
 }
@@ -1303,7 +1360,7 @@ async function loadWatchlist() {
     wlItems = r.items || [];
     wlBlocked = Object.keys(r.blocked || {});
     wlOpen = null;
-    $('wl-detail').style.display = 'none';
+    setWorkbenchListOpen($('wl-detail-reveal'), false);
     const el = $('wl-count');
     el.textContent = `${r.count} 个（自家 ${r.own}）`;
     el.className = 'badge ok';
@@ -2262,7 +2319,7 @@ function trackingSetArchiveScope(scope) {
   $('trackingOrdersArchivedBtn').setAttribute('aria-pressed', String(scope === 'archived'));
   $('trackingClearDeliveredBtn').hidden = scope === 'archived';
   $('trackingCleanupMeta').hidden = scope === 'archived';
-  $('trackingEventsPanel').hidden = true;
+  trackingCloseEvents();
   trackingLoadOrders();
 }
 async function trackingAddPairs() {
@@ -2624,7 +2681,7 @@ async function trackingSaveOrderDialog() {
       trackingSetNotice('订单及其所有包裹已归档。');
     }
     state.offset = 0;
-    $('trackingEventsPanel').hidden = true;
+    trackingCloseEvents();
     if ($('trackingOrderDialog').open) $('trackingOrderDialog').close();
     await Promise.all([trackingLoadOrders(), trackingLoadBatch(), trackingLoadCleanupPreview()]);
   } catch (error) {
@@ -2640,7 +2697,7 @@ async function trackingRestoreOrder(item) {
   if (!item || !window.confirm(`恢复订单 ${item.order_id}？它会重新出现在未归档列表中。`)) return;
   try {
     await api(`/api/tracking/orders/${encodeURIComponent(String(item.id))}/restore`, { method: 'POST' });
-    trackingState.offset = 0; $('trackingEventsPanel').hidden = true;
+    trackingState.offset = 0; trackingCloseEvents();
     trackingSetNotice(`订单 ${item.order_id} 已恢复到未归档列表。`);
     await Promise.all([trackingLoadOrders(), trackingLoadBatch(), trackingLoadCleanupPreview()]);
   } catch (error) { trackingSetNotice('恢复订单失败：' + error.message, true); }
@@ -2697,7 +2754,7 @@ async function trackingLoadEvents(item) {
       list.appendChild(trackingNode('li', detail || '无事件详情'));
     }
     if (!list.childElementCount) list.appendChild(trackingNode('li', '暂无扫描事件。', 'muted'));
-    $('trackingEventsPanel').hidden = false;
+    setWorkbenchListOpen($('trackingEventsPanel'), true);
   } catch (error) { trackingSetNotice('读取扫描事件失败：' + error.message, true); }
 }
 function trackingRenderFetaReviews(items) {
@@ -2800,7 +2857,7 @@ async function trackingReviewFetaEvent(event, decision) {
     await Promise.all([trackingFetaLoadReviews(), trackingLoadOrders(), trackingLoadBatch(), trackingLoadCleanupPreview()]);
   } catch (error) { trackingSetNotice('FETA 复核/写回失败：' + error.message, true); }
 }
-function trackingCloseEvents() { $('trackingEventsPanel').hidden = true; }
+function trackingCloseEvents() { setWorkbenchListOpen($('trackingEventsPanel'), false); }
 async function trackingRefresh() {
   trackingState.offset = 0;
   await Promise.all([trackingLoadOrders(), trackingLoadBatch(), trackingLoadCleanupPreview(), trackingFetaLoadReviews()]);
@@ -3193,13 +3250,16 @@ function amzInitSellerSprite() {
 }
 function amzShowPage() {
   const hash = window.location.hash;
-  const amazon = hash === '#amazon', tracking = hash === '#track17', aftercare = hash === '#aftercare';
-  $('amzPanelSellersprite').hidden = amazon || tracking || aftercare; $('amzPanelAmazon').hidden = !amazon; $('amzPanelTracking').hidden = !tracking; $('amzPanelAftercare').hidden = !aftercare;
-  $('amzTabSellersprite').setAttribute('aria-selected', String(!amazon && !tracking && !aftercare));
+  const amazon = hash === '#amazon', tracking = hash === '#track17', aftercare = hash === '#aftercare', claimAgent = hash === '#claim-agent';
+  $('amzPanelSellersprite').hidden = amazon || tracking || aftercare || claimAgent; $('amzPanelAmazon').hidden = !amazon; $('amzPanelTracking').hidden = !tracking; $('amzPanelAftercare').hidden = !aftercare;
+  $('amzPanelClaimAgent').hidden = !claimAgent;
+  $('amzTabSellersprite').setAttribute('aria-selected', String(!amazon && !tracking && !aftercare && !claimAgent));
   $('amzTabAmazon').setAttribute('aria-selected', String(amazon)); $('amzTabTracking').setAttribute('aria-selected', String(tracking));
   $('amzTabAftercare').setAttribute('aria-selected', String(aftercare));
+  $('amzTabClaimAgent').setAttribute('aria-selected', String(claimAgent));
   if (!amazon && amzSimpleState.timer !== null) { clearTimeout(amzSimpleState.timer); amzSimpleState.timer = null; }
   if (aftercare) { if (window.aftercareOnShow) window.aftercareOnShow(); }
+  else if (claimAgent) { if (window.claimAgentOnShow) window.claimAgentOnShow(); }
   else if (amazon) { amzSimpleReload(); if (amzSimpleState.jobId && !amzSimpleState.polling) amzSimplePoll(); }
   else if (tracking) trackingRefresh();
   else amzInitSellerSprite();
@@ -3238,7 +3298,8 @@ $('manual-asins').addEventListener('input', () => {
     '#sellersprite': ['amzTabSellersprite', '选品研究'],
     '#amazon': ['amzTabAmazon', '竞品巡查'],
     '#track17': ['amzTabTracking', '订单物流'],
-    '#aftercare': ['amzTabAftercare', '售后客服']
+    '#aftercare': ['amzTabAftercare', '售后客服'],
+    '#claim-agent': ['amzTabClaimAgent', '索赔处理']
   };
   const narrow = window.matchMedia('(max-width: 800px)');
   function syncChrome() {

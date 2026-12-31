@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import smtplib
 import sys
 from email.message import EmailMessage
@@ -24,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import amz_mail as A  # noqa: E402
+import order_history as H  # noqa: E402
 
 
 def _stdout():
@@ -310,20 +312,13 @@ def deliver(cfg, paths, d, data, day=None):
     d["sent_at"] = A.now_iso()
     save_drafts(paths, data, day or data.get("date"))
 
-    threads = A.ThreadStore(paths["state"] / "threads.json")
-    threads.add(d["case_key"], {
-        "message_id": str(msg["Message-ID"]),
-        "date_local": A.now_iso()[:16],
-        "kind": d["kind"],
-        "subject": d["subject"],
-        "language": d["lang"],
-        "from_addr": smtp_cfg.get("user", ""),
-        "body_text": d.get("reply_text", ""),
-        "attachments": [],
-        "order_ids": d.get("order_ids") or [],
-        "asins": d.get("asins") or [],
-    }, direction="sent", raw_file="")
-    threads.save()
+    if A.domain_of(d.get('to') or '') == H.MARKETPLACE:
+        try:
+            with H.open_history(paths['state']) as history:
+                history.add(msg.as_bytes(), own_address=smtp_cfg['user'])
+        except Exception:
+            # SMTP already succeeded; an archive failure must not ask the user to resend.
+            logging.exception('邮件已发送，但未能写入 US 订单历史')
 
     log = paths["state"] / "sent_log.jsonl"
     with log.open("a", encoding="utf-8") as f:

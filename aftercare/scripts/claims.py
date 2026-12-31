@@ -19,7 +19,7 @@ BATCH = 150
 HEADERS = '(UID BODY.PEEK[HEADER.FIELDS (FROM TO CC REPLY-TO SUBJECT DATE MESSAGE-ID)])'
 ORDER = re.compile(r'\b\d{3}-\d{7}-\d{7}\b')
 ATOZ = re.compile(r'\ba\s*[-–‑ ]?\s*(?:to|through|à|a|alla|bis|tot|do)\s*[-–‑ ]?\s*z\b|マーケットプレイス保証|aからz', re.I)
-NOTICE = re.compile(r'\bclaim (?:received|decision)|(?:action required|decision|update).{0,55}\bclaim|reclamo garanzia|esito (?:del reclamo|della contestazione)|decisi[oó]n.{0,22}reclamaci[oó]n|décision concernant la réclamation|decyzja dotycząca roszczenia|保証審査結果', re.I)
+NOTICE = re.compile(r'\bclaim (?:received|decision|closed|withdrawn)|\bappeal (?:decision|denied|rejected|approved|granted)\b|\b(?:charge[ -]?back|credit[ -]card dispute)\b|(?:action required|decision|update).{0,55}\bclaim|reclamo garanzia|esito (?:del reclamo|della contestazione)|decisi[oó]n.{0,22}reclamaci[oó]n|décision concernant la réclamation|decyzja dotycząca roszczenia|保証審査結果', re.I)
 DOMAIN = re.compile(r'(?:^|\.)(amazon\.(?:co\.(?:uk|jp|za)|com\.(?:au|mx|br|be|tr|sg|sa)|com|ca|de|fr|es|it|nl|pl|se|in|ae|eg|ie|be))$')
 PARSER = BytesParser(policy=policy.default)
 

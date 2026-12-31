@@ -53,6 +53,7 @@ function filteredDrafts() {
 const VIEWS = {
   overview: { title: "今日概览", el: "#ac-view-overview" },
   drafts: { title: "回复草稿", el: "#ac-view-drafts" },
+  history: { title: "US 历史对话", el: "#ac-view-history" },
   claims: { title: "A-to-z 索赔", el: "#ac-view-claims" },
   settings: { title: "设置", el: "#ac-view-settings" },
 };
@@ -124,6 +125,52 @@ async function copyText(text, okMsg) {
 }
 
 /* ---------------- 刷新与渲染 ---------------- */
+// Older browsers have no ::details-content animation. Keep native behavior
+// elsewhere and animate only the opted-in summaries on user interaction.
+if (!CSS.supports("selector(details::details-content)") ||
+    !CSS.supports("interpolate-size: allow-keywords") ||
+    !CSS.supports("transition-behavior: allow-discrete")) {
+  const motions = new WeakMap();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  document.addEventListener("click", (event) => {
+    const summary = event.target.closest?.(":is(.wb-native-reveal, .ac-page details.drawer, .ac-page details.ac-claim-mail) > summary");
+    if (!summary || event.defaultPrevented || !Element.prototype.animate) return;
+    const details = summary.parentElement;
+    const pending = motions.get(details);
+    if (!pending && reduced.matches) return;
+    event.preventDefault();
+    let clip = details.querySelector(":scope > .wb-native-clip");
+    if (!clip) {
+      clip = document.createElement("div");
+      clip.className = "wb-native-clip";
+      clip.append(...[...details.childNodes].filter((node) => node !== summary));
+      details.append(clip);
+    }
+    const open = !(pending?.open ?? details.open);
+    const start = details.open ? clip.getBoundingClientRect().height : 0;
+    pending?.animation.cancel();
+    clip.inert = !open;
+    if (reduced.matches) {
+      motions.delete(details);
+      details.open = open;
+      clip.inert = false;
+      return;
+    }
+    details.open = true;
+    const end = open ? clip.getBoundingClientRect().height : 0;
+    const animation = clip.animate([{ height: `${start}px`, overflow: "hidden" },
+      { height: `${end}px`, overflow: "hidden" }], { duration: 200, easing: "ease", fill: "forwards" });
+    motions.set(details, { animation, open });
+    animation.onfinish = () => {
+      if (motions.get(details)?.animation !== animation) return;
+      details.open = open && details.open;
+      clip.inert = false;
+      motions.delete(details);
+      animation.cancel();
+    };
+  });
+}
+
 async function refresh() {
   const r = await api("/api/aftercare/state");
   if (!r.ok) return toast(r.message || "读取失败", true);
@@ -295,6 +342,15 @@ function groupDrafts(rows) {
   return groups;
 }
 
+function setDraftGroupOpen(button, open) {
+  const group = button.parentElement;
+  const reveal = button.nextElementSibling;
+  group.classList.toggle("is-open", open);
+  reveal.hidden = !open;
+  reveal.inert = !open;
+  button.setAttribute("aria-expanded", String(open));
+}
+
 function renderDrafts() {
   const rows = filteredDrafts();
   const all = (S.drafts || []).length;
@@ -304,7 +360,7 @@ function renderDrafts() {
     $("#draft-list").innerHTML = `<div class="empty">这条筛选下没有草稿。</div>`;
     return;
   }
-  $("#draft-list").innerHTML = groups.map((g) => {
+  $("#draft-list").innerHTML = groups.map((g, i) => {
     const open = ALL_OPEN || OPEN_GROUPS.has(g.name) || g.drafts.some((d) => d.id === CUR_DRAFT);
     const multi = g.orders.size > 1;
     const orderText = g.orders.size ? [...g.orders].join(" · ") : "无订单号";
@@ -317,14 +373,16 @@ function renderDrafts() {
         ${multi ? `<span class="d-order">${esc((d.order_ids || [])[0] || "")}</span>` : ""}
       </div>`).join("");
     return `<div class="grp${open ? " is-open" : ""}">
-      <button class="grp-head" data-grp="${esc(g.name)}">
+      <button class="grp-head" data-grp="${esc(g.name)}" aria-expanded="${open}" aria-controls="ac-draft-group-${i}">
         <span class="chev"></span>
         <span class="grp-name">${esc(g.name)}</span>
         <span class="tag ${esc(g.site.toLowerCase())}">${esc(g.site)}</span>
         <span class="grp-order">${esc(orderText)}</span>
         <span class="grp-n">${g.drafts.length}</span>
       </button>
-      <div class="grp-body">${body}</div>
+      <div class="wb-list-reveal" id="ac-draft-group-${i}"${open ? "" : " hidden inert"}>
+        <div class="wb-list-clip"><div class="grp-body">${body}</div></div>
+      </div>
     </div>`;
   }).join("");
 
@@ -332,7 +390,7 @@ function renderDrafts() {
     btn.addEventListener("click", () => {
       const grp = btn.parentElement;
       const now = !grp.classList.contains("is-open");
-      grp.classList.toggle("is-open", now);
+      setDraftGroupOpen(btn, now);
       if (now) OPEN_GROUPS.add(btn.dataset.grp);
       else OPEN_GROUPS.delete(btn.dataset.grp);
     })
@@ -353,6 +411,94 @@ function renderDrafts() {
 function selectDraft(id) {
   CUR_DRAFT = id;
   renderDrafts();
+}
+
+function historyDrawer(label) {
+  return `<details class="drawer ac-order-history"><summary>${label}</summary>
+    <div class="drawer-body"><p class="ac-history-status muted" role="status"></p>
+    <button type="button" class="ghost sm ac-history-retry" hidden>重试</button>
+    <div class="thread ac-order-conversation" aria-label="历史邮件，从早到晚"></div></div></details>`;
+}
+
+function bindOrderConversation(section, url) {
+  const status = section.querySelector(".ac-history-status");
+  const thread = section.querySelector(".ac-order-conversation");
+  const retry = section.querySelector(".ac-history-retry");
+  let loading = false, loaded = false;
+  async function load() {
+    if (loading || loaded) return;
+    loading = true;
+    retry.hidden = true;
+    status.textContent = "正在读取订单往来…";
+    const result = await api(url);
+    loading = false;
+    if (!section.isConnected) return;
+    if (!result.ok) {
+      status.textContent = result.message || "历史往来暂不可用，请重试。";
+      retry.hidden = false;
+      return;
+    }
+    const labels = { in: "客户来信", out: "我方已发", platform: "平台通知" };
+    loaded = true;
+    const entries = document.createDocumentFragment();
+    for (const message of result.messages || []) {
+      const item = document.createElement("div");
+      const direction = Object.hasOwn(labels, message.direction) ? message.direction : "platform";
+      item.className = `bub ${direction === "out" ? "right" : "left"} ac-history-message is-${direction}`;
+      const meta = document.createElement("div");
+      meta.className = "bub-meta";
+      meta.textContent = `${labels[direction]} · ${fmt(message.date)}`;
+      const subject = document.createElement("strong");
+      subject.className = "ac-history-subject";
+      subject.textContent = message.subject || "（无主题）";
+      const text = document.createElement("div");
+      text.className = "ac-history-text";
+      text.textContent = cleanClaimBody(message.text) || "（无文本内容）";
+      item.append(meta, subject, text);
+      entries.append(item);
+    }
+    thread.replaceChildren(entries);
+    status.textContent = !result.order ? "这封来信尚未关联到已核实的美国站订单。"
+      : thread.childElementCount ? `${thread.childElementCount} 封历史邮件（北京时间，从早到晚）`
+      : "没有其他已归档邮件。";
+  }
+  retry.addEventListener("click", load);
+  section.addEventListener("toggle", () => { if (section.open) load(); });
+}
+
+let archiveRequest = 0, archiveOffset = null, archiveQuery = "";
+async function loadArchive(reset = true) {
+  const status = $("#ac-archive-status"), list = $("#ac-archive-orders"), more = $("#ac-archive-more");
+  if (reset) {
+    archiveQuery = $("#ac-archive-query").value.trim();
+    archiveOffset = 0;
+    list.replaceChildren();
+  }
+  if (archiveOffset === null) return;
+  const request = ++archiveRequest;
+  const params = new URLSearchParams({ order: archiveQuery, offset: String(archiveOffset) });
+  more.hidden = true;
+  status.textContent = "正在读取归档订单…";
+  const result = await api(`/api/aftercare/history-orders?${params}`);
+  if (request !== archiveRequest) return;
+  if (!result.ok) {
+    status.textContent = result.message || "无法读取历史订单。";
+    more.textContent = "重试";
+    more.hidden = false;
+    return;
+  }
+  for (const row of result.orders || []) {
+    const group = document.createElement("div");
+    group.innerHTML = historyDrawer(`<span class="chev" aria-hidden="true"></span><span class="ac-archive-order">${esc(row.order)}</span><span class="muted">${esc(fmt(row.latest))} · ${esc(row.count)} 封</span>`);
+    const drawer = group.firstElementChild;
+    list.append(drawer);
+    bindOrderConversation(drawer, `/api/aftercare/history-order?order=${encodeURIComponent(row.order)}`);
+  }
+  archiveOffset = result.next_offset ?? null;
+  status.textContent = list.childElementCount ? `已显示 ${list.childElementCount} 个订单 · 最近有往来的订单在前`
+    : archiveQuery ? "未找到匹配的归档订单。" : "暂无已归档的美国站订单。";
+  more.textContent = "加载更多订单";
+  more.hidden = archiveOffset === null;
 }
 
 function renderEditor() {
@@ -377,9 +523,10 @@ function renderEditor() {
     ? d.messages
     : [{ date: "", kind: d.kind, text: d.customer_text || "" }];
   const nMsg = msgs.length;
+  const us = String(d.to || "").toLowerCase().endsWith("@marketplace.amazon.com");
   const bubbles = msgs.map((m, i) => `
-      <div class="bub left">
-        <div class="bub-meta">${esc(hhmm(m.date))}${m.kind ? " · " + esc(m.kind) : ""}${nMsg > 1 ? " · 第 " + (i + 1) + " 封" : ""}</div>
+      <div class="bub left ac-current-message">
+        <div class="bub-meta">本次来信 · ${esc(fmt(m.date))}${nMsg > 1 ? " · 第 " + (i + 1) + " 封" : ""}</div>
         <div class="bub-body">${esc(m.text || "")}</div>
         <div class="bub-tr" data-tr="${i}"></div>
       </div>`).join("");
@@ -410,10 +557,11 @@ function renderEditor() {
       <div class="ed-order">${ordersHtml}</div>
     </div>
 
-    <div class="blk">
-      <div class="blk-label">客户来信 · ${nMsg} 封</div>
+    <div class="blk ac-conversation-block">
+      <div class="blk-label">${us ? "订单对话" : "客户来信"} · 本次 ${nMsg} 封</div>
       ${summaryHtml}
-      <div class="thread">${bubbles}</div>
+      ${us ? historyDrawer('<span class="chev" aria-hidden="true"></span>展开订单历史对话') : ""}
+      <div class="thread" aria-label="本次来信">${bubbles}</div>
     </div>
 
     <div class="blk">
@@ -483,6 +631,13 @@ function renderEditor() {
 
     <div id="e-out"></div>`;
 
+  const conversation = box.querySelector(".ac-conversation-block");
+  if (us) {
+    const params = new URLSearchParams({ draft: d.id, all: "1" });
+    if (d.date) params.set("date", d.date);
+    bindOrderConversation(conversation.querySelector(".ac-order-history"), `/api/aftercare/order-history?${params}`);
+  }
+
   // 订单号：点一下复制单个订单号，按钮上给出短暂的「已复制」反馈
   box.querySelectorAll(".order-copy").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -504,8 +659,8 @@ function renderEditor() {
   window.__trCache = window.__trCache || {};
   const trKey = d.id + "|" + (d.lang || "");
   const paintTrans = (arr) => {
-    box.querySelectorAll(".bub-tr").forEach((el, i) => {
-      const t = arr && arr[i];
+    conversation.querySelectorAll(".bub-tr").forEach((el) => {
+      const t = arr && arr[Number(el.dataset.tr)];
       el.classList.remove("is-loading");
       el.textContent = t ? ("译：" + t) : "";
     });
@@ -692,6 +847,7 @@ async function saveSettings() {
 const claimsPageSize = 25;
 let claimRows = [], claimGroups = [], claimPage = 0, claimsLoaded = false, claimsReading = null, claimsSyncing = false;
 const expandedClaims = new Set();
+// Retain each workspace (including file inputs) through paging, filtering and refresh.
 
 function claimsStatus(text, bad = false) {
   const status = $("#ac-claims-status");
@@ -819,7 +975,9 @@ function renderClaims() {
     cell.append(panel);
     launch.setAttribute("aria-controls", panel.id);
     const setExpanded = (expanded) => {
-      if (expanded && !inner.firstChild) inner.append(buildClaimTimeline(group));
+      if (expanded && !inner.firstChild) {
+        inner.append(buildClaimTimeline(group));
+      }
       launch.setAttribute("aria-expanded", String(expanded));
       detail.setAttribute("aria-hidden", String(!expanded));
       panel.inert = !expanded;
@@ -890,7 +1048,8 @@ function showView(name) {
     b.setAttribute("aria-pressed", String(on));
   });
   Object.entries(VIEWS).forEach(([k, v]) => { $(v.el).hidden = k !== name; });
-  $(".ac-page").classList.toggle("ac-show-claims", name === "claims");
+  $(".ac-page").classList.toggle("ac-show-claims", name === "claims" || name === "history");
+  if (name === "history") loadArchive();
   if (name === "claims" && !claimsSyncing) {
     claimsStatus("");
     loadClaims();
@@ -904,6 +1063,8 @@ function bind() {
   );
 
   const refilterClaims = () => { claimPage = 0; renderClaims(); };
+  $("#ac-archive-search").addEventListener("submit", (event) => { event.preventDefault(); loadArchive(); });
+  $("#ac-archive-more").addEventListener("click", () => loadArchive(false));
   $("#ac-claims-query").addEventListener("input", refilterClaims);
   $("#ac-claims-month").addEventListener("change", refilterClaims);
   $("#ac-claims-prev").addEventListener("click", () => { claimPage--; renderClaims(); });
@@ -944,7 +1105,9 @@ function bind() {
     OPEN_GROUPS.clear();
     const btn = $("#btn-expand-all");
     btn.textContent = ALL_OPEN ? "收起" : "展开";
-    renderDrafts();
+    $("#draft-list").querySelectorAll(".grp-head").forEach((head) => {
+      setDraftGroupOpen(head, ALL_OPEN || !!head.parentElement.querySelector(".d-item.is-on"));
+    });
   });
 
   $("#btn-gen-all").addEventListener("click", async () => {

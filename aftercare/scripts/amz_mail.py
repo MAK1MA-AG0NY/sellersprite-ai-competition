@@ -984,6 +984,7 @@ def parse_header_block(text: str) -> dict:
     return {
         "from_name": clean_line(from_name),
         "from_addr": from_addr.strip().lower(),
+        "to_addr": parseaddr(str(msg.get("To", "") or ""))[1].strip().lower(),
         "subject": clean_line(str(msg.get("Subject", "") or "")),
         "date_local": dt_s,
         "message_id": clean_line(str(msg.get("Message-ID", "") or "")),
@@ -1116,13 +1117,15 @@ class ImapFetcher:
         return names
 
     # ---- 搜索：只按日期（163 不支持 FROM 域名子串，实测恒为 0）----
-    def search_since(self, since_date) -> dict:
+    def search_since(self, since_date, folders=None) -> dict:
         out = {}
-        for folder in self.resolved_folders():
+        for folder in (self.resolved_folders() if folders is None else folders):
             if not self.select(folder):
                 continue
             typ, dat = self.conn.uid("SEARCH", None, "SINCE", since_date.strftime("%d-%b-%Y"), "ALL")
-            uids = (dat[0] or b"").split() if typ == "OK" else []
+            if typ != "OK":
+                continue
+            uids = [u for line in dat or [] if isinstance(line, bytes) for u in line.split()]
             out[folder] = [u.decode() for u in uids]
             self._say(f"{folder} · SINCE {since_date:%Y-%m-%d} → {len(uids)} 封")
         return out
@@ -1131,7 +1134,8 @@ class ImapFetcher:
         if getattr(self, "_folder", None) == folder:
             return True
         try:
-            typ, _ = self.conn.select(folder, readonly=True)
+            mailbox = '"' + folder.replace('\\', '\\\\').replace('"', '\\"') + '"'
+            typ, _ = self.conn.select(mailbox, readonly=True)
         except Exception as e:
             self._say(f"打开文件夹 {folder} 失败：{e}")
             return False
@@ -1153,7 +1157,7 @@ class ImapFetcher:
             try:
                 typ, dat = self.conn.uid(
                     "FETCH", chunk,
-                    "(UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])")
+                    "(UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)])")
             except Exception as e:
                 self._say(f"取表头失败（{folder} 第 {i} 批）：{e}")
                 continue
@@ -1185,7 +1189,7 @@ class ImapFetcher:
         for i in range(0, len(uids), batch):
             chunk = ",".join(uids[i:i + batch])
             try:
-                typ, dat = self.conn.uid("FETCH", chunk, "(UID RFC822)")
+                typ, dat = self.conn.uid("FETCH", chunk, "(UID BODY.PEEK[])")
             except Exception as e:
                 self._say(f"批量取正文失败（第 {i} 批）：{e}")
                 continue

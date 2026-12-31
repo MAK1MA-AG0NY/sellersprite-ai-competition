@@ -231,6 +231,182 @@ def claim_body(claim_id: int):
         return JSONResponse({'ok': False, 'message': '暂时无法读取邮件正文，请检查邮箱连接后重试。'}, status_code=503, headers=headers)
 
 
+def claim_agent_request(action, case_id='', payload=None):
+    try:
+        api = service()
+        cfg, paths = api.load()
+        import claim_agent as agent
+        state = paths['state']
+        if action == 'list':
+            return dict(ok=True, cases=agent.cases(state))
+        if action == 'candidates':
+            import claim_agent_mail as mail
+            return dict(ok=True, candidates=mail.candidates(paths))
+        if action == 'notice':
+            import claim_agent_mail as mail
+            return dict(ok=True, notice=mail.inspect_notice(api, cfg, paths, case_id))
+        if action in ('inbox', 'inbox_refresh'):
+            import claim_agent_mail as mail
+            return mail.inbox(paths) if action == 'inbox' else mail.refresh_inbox(cfg, paths)
+        if action in ('queue_appeal', 'queue_response'):
+            import claim_agent_mail as mail
+            appeal = action == 'queue_appeal'
+            claim_id = payload.get('claim_id')
+            if type(claim_id) is not int or claim_id < 1:
+                raise ValueError('请选择一封可处理的邮件。')
+            for group in mail.inbox(paths)['orders']:
+                if claim_id in group['appeal_ids' if appeal else 'action_ids']:
+                    notice = next(n for n in group['notices'] if n['id'] == claim_id)
+                    case = agent.create(state, dict(order=group['order'], kind=notice['kind'],
+                        reference=notice['reference'], claim_id=claim_id), appeal_queued=appeal)
+                    return dict(ok=True, case=case)
+            raise ValueError('这封邮件当前不符合该操作条件，请刷新列表并核对 Seller Central。')
+        if action == 'get':
+            return dict(ok=True, case=agent.get(state, case_id))
+        if action == 'create':
+            return dict(ok=True, case=agent.create(state, payload))
+        return dict(ok=True, case=agent.run(api, cfg, paths, case_id, action, payload))
+    except KeyError:
+        return JSONResponse(dict(ok=False, message='找不到案件或关联材料。'), status_code=404)
+    except ValueError as exc:
+        return JSONResponse(dict(ok=False, message=str(exc)), status_code=400)
+    except (Exception, SystemExit):
+        logging.exception('索赔 Agent 操作失败')
+        return JSONResponse(dict(ok=False, message='操作失败，请检查邮箱、模型或导出配置后重试。'), status_code=503)
+
+
+@router.get('/api/claim-agent/cases')
+def claim_agent_list():
+    return claim_agent_request('list')
+
+
+@router.get('/api/claim-agent/candidates')
+def claim_agent_candidates():
+    return claim_agent_request('candidates')
+
+
+@router.get('/api/claim-agent/candidates/{claim_id}')
+def claim_agent_notice(claim_id: int):
+    return claim_agent_request('notice', claim_id)
+
+
+@router.get('/api/claim-agent/inbox')
+def claim_agent_inbox():
+    return claim_agent_request('inbox')
+
+
+@router.get('/api/claim-agent/cases/{case_id}')
+def claim_agent_get(case_id: str):
+    return claim_agent_request('get', case_id)
+
+
+async def claim_agent_post(request, action, case_id=''):
+    if request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'application/json':
+        return JSONResponse(dict(ok=False, message='需要 JSON 请求。'), status_code=415)
+    limit = 33 * 1024 * 1024 if action == 'material' else 180 * 1024
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > limit:
+            return JSONResponse(dict(ok=False, message='请求或附件过大。'), status_code=413)
+        data.extend(chunk)
+    try:
+        payload = json.loads(data)
+    except (ValueError, RecursionError):
+        payload = None
+    if not isinstance(payload, dict):
+        return JSONResponse(dict(ok=False, message='请求格式无效。'), status_code=400)
+    return await asyncio.to_thread(claim_agent_request, action, case_id, payload)
+
+
+@router.post('/api/claim-agent/cases')
+async def claim_agent_create(request: Request):
+    return await claim_agent_post(request, 'create')
+
+
+@router.post('/api/claim-agent/inbox/refresh')
+async def claim_agent_refresh_inbox(request: Request):
+    return await claim_agent_post(request, 'inbox_refresh')
+
+
+@router.post('/api/claim-agent/inbox/queue')
+async def claim_agent_queue(request: Request):
+    return await claim_agent_post(request, 'queue_appeal')
+
+
+@router.post('/api/claim-agent/inbox/respond')
+async def claim_agent_queue_response(request: Request):
+    return await claim_agent_post(request, 'queue_response')
+
+
+@router.post('/api/claim-agent/cases/{case_id}/{action}')
+async def claim_agent_apply(case_id: str, action: str, request: Request):
+    if action not in ('notes', 'material', 'verify', 'context', 'analyze', 'generate'):
+        return JSONResponse(dict(ok=False, message='操作无效。'), status_code=404)
+    return await claim_agent_post(request, action, case_id)
+
+
+@router.get('/api/claim-agent/cases/{case_id}/files/{name}')
+def claim_agent_file(case_id: str, name: str):
+    try:
+        _, paths = service().load()
+        import claim_agent as agent
+        path, label = agent.file_for(paths['state'], case_id, name)
+        if path.is_file():
+            return FileResponse(path, filename=label, headers={'Cache-Control': 'no-store',
+                'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'"})
+    except (KeyError, OSError, SystemExit):
+        pass
+    return JSONResponse(dict(ok=False, message='找不到文件。'), status_code=404)
+
+
+def prepare_evidence(order, action, payload):
+    try:
+        api = service()
+        cfg, paths = api.load()
+        import claim_evidence
+        if action == 'plan':
+            return claim_evidence.plan(order, payload, cfg, api._chat)
+        return claim_evidence.export(order, payload, cfg, api._chat, paths['state'])
+    except ValueError as exc:
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=400)
+    except RuntimeError as exc:
+        logging.exception('索赔证据处理失败')
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)
+    except (Exception, SystemExit):
+        logging.exception('索赔证据处理失败')
+        return JSONResponse({'ok': False, 'message': '未能生成证据材料，请检查本机导出依赖或文件格式。'}, status_code=503)
+
+
+@router.post('/api/aftercare/evidence/{order}/{action}')
+async def claim_evidence_action(order: str, action: str, request: Request):
+    if not re.fullmatch(r'[0-9]{3}-[0-9]{7}-[0-9]{7}', order) or action not in ('plan', 'export'):
+        return JSONResponse({'ok': False, 'message': '订单号或操作无效。'}, status_code=400)
+    if request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'application/json':
+        return JSONResponse({'ok': False, 'message': '需要 JSON 请求。'}, status_code=415)
+    limit = 512 * 1024 if action == 'plan' else 33 * 1024 * 1024
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > limit:
+            return JSONResponse({'ok': False, 'message': '附件或请求超出大小限制。'}, status_code=413)
+        raw.extend(chunk)
+    try:
+        payload = json.loads(raw)
+    except (ValueError, RecursionError):
+        return JSONResponse({'ok': False, 'message': '无法读取请求。'}, status_code=400)
+    return await asyncio.to_thread(prepare_evidence, order, action, payload)
+
+
+@router.get('/api/aftercare/evidence/download/{token}/{name}')
+def download_claim_evidence(token: str, name: str):
+    if re.fullmatch(r'[a-f0-9]{32}', token) and name in ('evidence.svg', 'evidence.pdf'):
+        _, paths = service().load()
+        file = paths['state'] / 'claim-evidence' / token / name
+        if file.is_file():
+            return FileResponse(file, media_type='application/pdf' if name.endswith('.pdf') else 'image/svg+xml',
+                                filename=name, headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+    return JSONResponse({'ok': False, 'message': '找不到导出文件。'}, status_code=404)
+
+
 def guarded_forward(method, path, query, body):
     if method == 'POST':
         try:

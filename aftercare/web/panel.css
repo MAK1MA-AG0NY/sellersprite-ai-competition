@@ -122,8 +122,7 @@
 .ac-page .grp-name { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 600; }
 .ac-page .grp-order { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11px var(--number-font); font-variant-numeric: tabular-nums; }
 .ac-page .grp-n { min-width: 20px; padding: 0 6px; border-radius: 9px; background: #edf4f6; color: #3f6675; font: 500 11px/1.65 var(--number-font); text-align: center; }
-.ac-page .grp-body { display: none; padding: 0 0 6px 16px; }
-.ac-page .grp.is-open > .grp-body { display: block; }
+.ac-page .grp-body { padding: 0 0 6px 16px; }
 
 .ac-page .d-item { position: relative; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 5px; cursor: pointer; }
 .ac-page .d-item::before { content: ""; position: absolute; left: -8px; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
@@ -192,6 +191,21 @@
 .ac-page details.drawer > summary::after { content: ""; flex: 1; border-top: 1px dashed var(--line-soft); }
 .ac-page details.drawer[open] > summary { color: var(--orange-dark); }
 .ac-page .drawer-body { padding: 2px 0 14px; }
+.ac-page .ac-history-status { margin: 0 0 8px; }
+.ac-page .ac-history-retry { margin-bottom: 8px; }
+.ac-page .ac-history-archive { min-width: 0; margin-top: 22px; }
+.ac-page .ac-history-archive h2 { margin: 0; font-size: 18px; }
+.ac-page .ac-history-archive .ac-archive-order { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; font-weight: 650; }
+.ac-page .ac-history-archive .drawer > summary { flex-wrap: wrap; }
+.ac-page .ac-history-archive .drawer > summary::after { display: none; }
+.ac-page .ac-history-archive #ac-archive-more { margin-top: 12px; }
+.ac-page .ac-conversation-block .ac-order-history { margin-bottom: 8px; }
+.ac-page .ac-order-conversation .bub { min-width: 0; overflow-wrap: anywhere; }
+.ac-page .ac-order-conversation .bub.right { align-self: flex-end; max-width: 94%; }
+.ac-page .ac-order-conversation .bub.is-platform { background: #faf7ef; border-color: #e2d9bf; }
+.ac-page .ac-current-message { border-color: #a6c7d2; }
+.ac-page .ac-history-subject { display: block; font-size: 13px; }
+.ac-page .ac-history-text { margin-top: 4px; white-space: pre-wrap; font-size: 13px; line-height: 1.65; }
 
 /* ---------------- 表单控件（编辑器 + 设置） ---------------- */
 .ac-page .field { margin-bottom: 10px; }
@@ -306,6 +320,24 @@
   border-radius: 5px; font-size: 13px; line-height: 1.55;
 }
 
+/* Only opt-in lists animate; page-level [hidden] still hides immediately. */
+.wb-list-reveal, .wb-list-reveal[hidden] {
+  display: grid !important; grid-template-rows: 1fr; opacity: 1; visibility: visible;
+  transition: grid-template-rows 200ms ease, opacity 150ms ease, visibility 200ms;
+}
+.wb-list-reveal[hidden] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.wb-list-reveal > .wb-list-clip { min-height: 0; overflow: hidden; }
+.wb-native-clip { display: flow-root; }
+
+/* Keep native summary interaction; older browsers still toggle without motion. */
+@supports selector(details::details-content) and (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
+  :is(.wb-native-reveal, .ac-page details.drawer, .ac-page details.ac-claim-mail)::details-content {
+    interpolate-size: allow-keywords; block-size: 0; opacity: 0; overflow: clip;
+    transition: block-size 200ms ease, opacity 150ms ease, content-visibility 200ms allow-discrete;
+  }
+  :is(.wb-native-reveal, .ac-page details.drawer, .ac-page details.ac-claim-mail)[open]::details-content { block-size: auto; opacity: 1; }
+}
+
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 1180px) {
   .ac-page .ac-drafts { grid-template-columns: minmax(0, 1fr); }
@@ -330,6 +362,8 @@
   .ac-page .ac-queue-actions { margin-left: 0; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .wb-list-reveal, .wb-list-reveal[hidden], .ac-page .grp-head .chev, .ac-page details.drawer > summary .chev { transition: none; }
+  :is(.wb-native-reveal, .ac-page details.drawer, .ac-page details.ac-claim-mail)::details-content { transition: none; }
   .ac-page .ac-claim-inline, .ac-page .ac-claim-open::before { transition: none; }
   .ac-page .seg, .ac-page .ac-viewbtn, .ac-page .order-copy, .ac-page .btn { transition: none !important; }
 }

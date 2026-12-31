@@ -89,6 +89,14 @@ button { border: 1px solid transparent; padding: 7px 12px; min-height: 36px; bor
 .group-options { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; }
 .group-options summary { padding-block: 4px; color: var(--muted); }
 .group-options div { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 5px; }
+@supports selector(details::details-content) and (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
+  .group-options::details-content {
+    interpolate-size: allow-keywords; block-size: 0; opacity: 0; overflow: clip;
+    transition: block-size 200ms ease, opacity 150ms ease, content-visibility 200ms allow-discrete;
+  }
+  .group-options[open]::details-content { block-size: auto; opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .group-options::details-content { transition: none; } }
+}
 .manual-note { padding: 1px 4px; color: var(--muted); font-size: 12px; }
 
 .results-head { padding: 13px 16px 11px; display: flex; justify-content: space-between; align-items: center; gap: 10px 14px; flex-wrap: wrap; }

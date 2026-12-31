@@ -2,8 +2,7 @@
 
 关键设计（实测后修正）：
   163 的 IMAP 不支持 FROM 域名子串搜索（`FROM "marketplace.amazon.com"` 恒为 0），
-  所以改成「按日期扫全量 → 只取表头 → 本地按发件域名后缀过滤 → 再取全文」。
-  这样 179 封/天的邮箱也能在几次往返内筛出 40 封 marketplace.amazon.* 的买家消息。
+  所以先按日期读表头，再取美国站往来候选的正文。
 
 用法：
   python scripts/collect.py                       # 采集（读 config/config.json）
@@ -23,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import amz_mail as A  # noqa: E402
+import order_history as H  # noqa: E402
 
 LEVEL_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 
@@ -65,39 +65,73 @@ def fmt_dt(iso) -> str:
 # --------------------------------------------------------------------------
 
 
-def iter_raw_from_dir(d: Path):
-    for p in sorted(d.rglob("*.eml")):
-        yield p.name, p.read_bytes()
-
-
 def scan_imap(cfg: dict, since: datetime, verbose: bool = True):
-    """扫描：返回 (rows, stats)。rows 是 sender 命中的表头行。"""
-    senders = (cfg.get("senders") or ["marketplace.amazon"])[:]
+    """Return only US correspondence candidates, preserving account and sent-folder origin."""
     stats = {"folders": {}, "domains": {}, "scanned": 0, "sender_matched": 0,
-             "noise_skipped": 0, "by_kind": {}}
+             "header_fail": 0, "by_kind": {}}
     rows = []
-    for acct in cfg.get("accounts") or []:
-        acct_senders = acct.get("senders") or senders
+    for account_index, acct in enumerate(cfg.get("accounts") or []):
         with A.ImapFetcher(acct, verbose=verbose) as f:
-            found = f.search_since(since)
+            folders = f.resolved_folders()
+            sent = set(acct.get('sent_folders') or [])
+            sent.update(folder['name'] for folder in f.list_folders()
+                        if r'\sent' in folder['flags'].split() and r'\noselect' not in folder['flags'].split())
+            found = f.search_since(since, list(dict.fromkeys([*folders, *sorted(sent)])))
+            stats['header_fail'] += len(set(folders) | sent) - len(found)
             for folder, uids in found.items():
-                stats["folders"][folder] = len(uids)
+                stats["folders"][folder] = stats["folders"].get(folder, 0) + len(uids)
                 stats["scanned"] += len(uids)
                 headers = f.fetch_headers(folder, uids)
+                stats['header_fail'] += len(set(uids) - {h.get('uid') for h in headers})
                 for h in headers:
                     dom = A.domain_of(h.get("from_addr", "")) or "?"
                     stats["domains"][dom] = stats["domains"].get(dom, 0) + 1
-                    if not A.sender_match(h.get("from_addr", ""), acct_senders):
+                    own_address = acct['imap']['user'] if folder in sent else ''
+                    if not H.header_candidate(h, own_address):
                         continue
                     stats["sender_matched"] += 1
                     kind = A.classify(h.get("from_addr", ""), h.get("subject", ""), "")
                     stats["by_kind"][kind] = stats["by_kind"].get(kind, 0) + 1
-                    if kind in A.NOISE_KINDS:
-                        stats["noise_skipped"] += 1
-                        continue
                     h["kind_hint"] = kind
+                    h["account_index"] = account_index
+                    h["own_address"] = own_address
+                    h["inbound"] = A.domain_of(h.get("from_addr", "")) == "marketplace.amazon.com" and kind not in A.NOISE_KINDS
                     rows.append(h)
     return rows, stats
+
+
+def collect_correspondence(cfg, rows, history, consume, counts, since, ledger=None):
+    """Process inbound first so receipts can be joined through a verified address/order."""
+    for inbound in (True, False):
+        groups = {}
+        for row in rows:
+            if row['inbound'] == inbound:
+                groups.setdefault(row['account_index'], {}).setdefault(row['folder'], []).append(row)
+        for account_index, folders in groups.items():
+            acct = cfg['accounts'][account_index]
+            with A.ImapFetcher(acct, verbose=False) as f:
+                for folder, candidates in folders.items():
+                    for begin in range(0, len(candidates), 40):
+                        want = [row for row in candidates[begin:begin+40] if row.get('uid') and
+                                (row.get('arrived_local') or row.get('date_local') or '')[:10] >= since and
+                                (not history.seen(row.get('message_id')) or
+                                 (inbound and ledger is not None and not ledger.seen(row.get('message_id'))))]
+                        if not want:
+                            continue
+                        raws = f.fetch_many([row['uid'] for row in want], folder=folder)
+                        for row in want:
+                            raw = raws.get(row['uid'])
+                            if not raw:
+                                counts['fail'] += 1
+                                continue
+                            try:
+                                parsed = A.parse_message(raw, acct.get('id', ''))
+                            except Exception:
+                                counts['fail'] += 1
+                                continue
+                            parsed['arrived_local'] = row.get('arrived_local') or parsed['date_local']
+                            parsed['folder'] = folder
+                            consume(raw, parsed, row['own_address'])
 
 
 # --------------------------------------------------------------------------
@@ -105,7 +139,7 @@ def scan_imap(cfg: dict, since: datetime, verbose: bool = True):
 # --------------------------------------------------------------------------
 
 
-def build_cases(new_items: list, threads: A.ThreadStore) -> list:
+def build_cases(new_items: list, archive) -> list:
     grouped = {}
     for key, parsed in new_items:
         grouped.setdefault(key, []).append(parsed)
@@ -114,18 +148,16 @@ def build_cases(new_items: list, threads: A.ThreadStore) -> list:
     for key, msgs in grouped.items():
         msgs.sort(key=lambda m: m.get("arrived_local") or m["date_local"])
         latest = msgs[-1]
-        th = threads.get(key) or {}
         new_ids = {m["message_id"] for m in msgs}
-        history = [m for m in th.get("messages", []) if m.get("id") not in new_ids][-6:]
+        history = archive.context([key[4:]], exclude_ids=new_ids, through=A.now_iso()) if key.startswith('ORD-') else []
         cat = latest.get("category") or {"key": "inquiry", "label": "咨询 / 待判断"}
         cases.append({
             "case_key": key,
-            "order_ids": th.get("order_ids") or latest["order_ids"],
-            "asins": th.get("asins") or latest["asins"],
-            "alias": th.get("alias") or latest["from_addr"],
-            "customer": latest["from_name"] or th.get("customer", ""),
-            "customer_name": th.get("customer_name")
-                             or next((m.get("customer_name") for m in msgs if m.get("customer_name")), ""),
+            "order_ids": latest["order_ids"],
+            "asins": list(dict.fromkeys(asin for m in msgs for asin in m['asins'])),
+            "alias": latest["from_addr"],
+            "customer": latest["from_name"],
+            "customer_name": next((m.get("customer_name") for m in reversed(msgs) if m.get("customer_name")), ""),
             "kind": latest["kind"],
             "category": cat,
             "language": latest["language"],
@@ -161,8 +193,8 @@ def build_cases(new_items: list, threads: A.ThreadStore) -> list:
                 "date": h.get("date"), "direction": h.get("direction"),
                 "kind": h.get("kind"), "subject": h.get("subject"),
                 "text": (h.get("text") or "")[:800],
-            } for h in history],
-            "thread_total": len(th.get("messages", [])),
+            } for h in history[-6:]],
+            "thread_total": len(history) + len(msgs),
         })
     cases.sort(key=lambda c: (LEVEL_ORDER.get(c["urgency"]["level"], 9),
                               -ts(c["new_messages"][-1].get("date"))))
@@ -221,8 +253,8 @@ def render_report(day, start, cases, counts, left_over, new_total=0, scan=None) 
     L.append(f"- 跟踪起点：{start}（此日期之前的旧邮件不纳入）")
     if scan:
         doms = sorted(scan.get("domains", {}).items(), key=lambda x: -x[1])[:6]
-        L.append(f"- 本次扫描：{scan.get('scanned', 0)} 封邮件 → 发件域名命中 {scan.get('sender_matched', 0)} 封"
-                 f"（噪声剔除 {scan.get('noise_skipped', 0)}）")
+        L.append(f"- 本次扫描：{scan.get('scanned', 0)} 封邮件 → US 往来候选 {scan.get('sender_matched', 0)} 封；"
+                 f"订单历史新增 {counts.get('history', 0)} 封")
         L.append(f"- 发件域名分布：{', '.join(f'{d}×{n}' for d, n in doms)}")
     L.append(f"- 今日新邮件：本次 {counts['new']} 封 / 今日累计 {new_total} 封，涉及案件：{len(cases)} 个"
              f"（跳过旧邮件 {counts['old']} 封 / 重复 {counts['dup']} 封）")
@@ -325,16 +357,18 @@ def main(argv=None) -> int:
     # 只多取表头（约 0.5 秒），已处理过的按台账去重，不会重复入库。
     ap.add_argument("--lookback", type=int, default=2, help="扫描窗口往前多扫几天（默认 2）")
     ap.add_argument("--probe", action="store_true", help="只扫描统计，不入库")
+    ap.add_argument("--history-only", action="store_true", help="只回填 US 订单历史，不生成日报或草稿")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
     cfg = A.load_config(args.config)
     paths = A.resolve_paths(cfg)
     ledger = A.Ledger(paths["state"] / "ledger.json")
-    threads = A.ThreadStore(paths["state"] / "threads.json")
     day = A.today_str()
 
     start = args.since or ledger.data.get("start_date") or (cfg.get("window") or {}).get("start") or day
+    if args.history_only and not args.since:
+        ap.error('--history-only 必须明确指定 --since YYYY-MM-DD')
     if not ledger.data.get("start_date"):
         ledger.data["start_date"] = start
         print(f"首次运行：跟踪起点设为 {start}，此前到达的旧邮件不会进入日报。")
@@ -343,121 +377,86 @@ def main(argv=None) -> int:
     new_items, left_over = [], []
     scan = None
 
-    if args.source_dir:
+    if not args.source_dir:
+        since_dt = datetime.strptime(start, "%Y-%m-%d")
+        scan_dt = since_dt
+        if not (args.history_only or args.all):
+            recent = datetime.strptime(day, "%Y-%m-%d") - timedelta(days=args.lookback)
+            # A missed run should not leave a permanent hole in the order archive.
+            last = next((run['day'] for run in reversed(ledger.data['runs'])
+                         if run.get('day') and str(run.get('source', '')).startswith('IMAP')
+                         and not run.get('fail') and run.get('history_enabled')), '')
+            if last:
+                recent = min(recent, datetime.strptime(last, "%Y-%m-%d"))
+            scan_dt = max(since_dt, recent)
+        source = f"IMAP（扫描起点 {scan_dt:%Y-%m-%d}，仅 US）"
+        print(f"采集来源：{source}")
+        rows, scan = scan_imap(cfg, scan_dt, verbose=not args.quiet)
+        counts['fail'] += scan['header_fail']
+        print(f"扫描 {scan['scanned']} 封 → US 往来候选 {len(rows)} 封")
+        if args.probe:
+            print(json.dumps({"scan": scan}, ensure_ascii=False, indent=2))
+            return 0
+    else:
         src = Path(args.source_dir)
         if not src.is_absolute():
             src = Path(cfg["_root"]) / src
-        if not src.exists():
+        if not src.is_dir():
             raise SystemExit(f"目录不存在：{src}")
-        senders = (cfg.get("accounts") or [{}])[0].get("senders") or cfg.get("senders") or ["marketplace.amazon"]
-        source = f"目录 {src}"
-        print(f"采集来源：{source}（发件域名过滤：{', '.join(senders)}）")
-        for name, raw in iter_raw_from_dir(src):
-            try:
-                parsed = A.parse_message(raw)
-            except Exception as e:
-                counts["fail"] += 1
-                print(f"解析失败 {name}: {e}")
-                continue
-            if not args.all and not A.sender_match(parsed["from_addr"], senders):
-                counts["filtered"] += 1
-                continue
-            arrived = parsed["date_local"]
-            if not args.all and arrived[:10] < start:
-                counts["old"] += 1
-                continue
-            if ledger.seen(parsed["message_id"]):
-                counts["dup"] += 1
-                continue
-            if parsed["kind"] in A.NOISE_KINDS:
-                counts["dup"] += 1
-                continue
-            parsed["arrived_local"] = arrived
+        source = f"目录 {src}（仅 US）"
+
+    counts['history'] = 0
+    with H.open_history(paths['state']) as history:
+        def consume(raw, parsed, own_address=''):
+            counts['history'] += history.add(raw, parsed, own_address)
+            if args.history_only or not H.is_us_inbound(parsed):
+                return
+            if ledger.seen(parsed['message_id']):
+                counts['dup'] += 1
+                return
+            if args.limit and counts['new'] >= args.limit:
+                return
+            order = history.order_for(parsed['message_id'])
+            # Never inherit an order number from quoted text when the archive could not verify it.
+            parsed['order_ids'] = [order] if order else []
             key = A.build_case_key(parsed)
-            raw_file = A.save_raw(paths, day, parsed, raw)
-            threads.add(key, parsed, direction="in", raw_file=raw_file)
-            ledger.mark(parsed, key, raw_file)
-            counts["new"] += 1
-            if parsed["kind"] == "other":
+            ledger.mark(parsed, key, '')
+            counts['new'] += 1
+            if parsed['kind'] == 'other':
                 left_over.append(parsed)
             else:
                 new_items.append((key, parsed))
-    else:
-        today_dt = datetime.strptime(day, "%Y-%m-%d")
-        try:
-            since_dt = datetime.strptime(start, "%Y-%m-%d")
-        except Exception:
-            since_dt = today_dt
-        # 扫描窗口按「今天」算（而不是按跟踪起点），否则每天都要重扫 window.start 以来的全部邮件
-        scan_dt = max(since_dt, today_dt - timedelta(days=args.lookback))
-        print(f"采集来源：IMAP（扫描起点 {scan_dt:%Y-%m-%d}，按发件域名本地过滤）")
-        rows, scan = scan_imap(cfg, scan_dt, verbose=not args.quiet)
-        source = f"IMAP（扫描起点 {scan_dt:%Y-%m-%d}）"
-        if not args.quiet:
-            print(f"扫描 {scan['scanned']} 封 → 域名命中 {scan['sender_matched']} 封"
-                  f"（噪声 {scan['noise_skipped']}）")
-            sites = {}
-            for r in rows:
-                s = A.site_of(r.get("from_addr", ""))
-                sites[s] = sites.get(s, 0) + 1
-            print("命中站点：" + "、".join(f"{k}×{v}" for k, v in sorted(sites.items(), key=lambda x: -x[1])))
-        if args.probe:
-            print(json.dumps({"scan": scan, "rows": [
-                {"arrived": r.get("arrived_local"), "from": r.get("from_addr"),
-                 "subject": r.get("subject"), "kind": r.get("kind_hint")} for r in rows[:60]
-            ]}, ensure_ascii=False, indent=2))
-            return 0
-        accounts = cfg.get("accounts") or []
-        by_folder = {}
-        for r in rows:
-            by_folder.setdefault(r.get("folder"), []).append(r)
-        for acct in accounts:
-            with A.ImapFetcher(acct, verbose=False) as f:
-                for folder, frows in by_folder.items():
-                    # 先筛（时间窗 + 台账），再批量取正文，避免逐封往返
-                    want = []
-                    for r in frows:
-                        if args.limit and counts["new"] >= args.limit:
-                            break
-                        arrived = r.get("arrived_local") or r.get("date_local") or ""
-                        if not args.all and arrived[:10] < start:
-                            counts["old"] += 1
-                            continue
-                        if r.get("message_id") and ledger.seen(r["message_id"]):
-                            counts["dup"] += 1
-                            continue
-                        want.append(r)
-                    if not want:
-                        continue
-                    raws = f.fetch_many([r["uid"] for r in want], folder=folder)
-                    for r in want:
-                        raw = raws.get(r["uid"])
-                        if not raw:
-                            counts["fail"] += 1
-                            continue
-                        arrived = r.get("arrived_local") or r.get("date_local") or ""
-                        try:
-                            parsed = A.parse_message(raw)
-                        except Exception as e:
-                            counts["fail"] += 1
-                            print(f"解析失败 {r.get('subject')}: {e}")
-                            continue
-                        parsed["arrived_local"] = arrived
-                        parsed["folder"] = folder
-                        if parsed["kind"] in A.NOISE_KINDS:
-                            counts["dup"] += 1
-                            continue
-                        key = A.build_case_key(parsed)
-                        raw_file = A.save_raw(paths, day, parsed, raw)
-                        threads.add(key, parsed, direction="in", raw_file=raw_file)
-                        ledger.mark(parsed, key, raw_file)
-                        counts["new"] += 1
-                        if parsed["kind"] == "other":
-                            left_over.append(parsed)
-                        else:
-                            new_items.append((key, parsed))
 
-    run_cases = build_cases(new_items, threads)
+        if args.source_dir:
+            receipts = []
+            for file in sorted(src.rglob('*.eml')):
+                try:
+                    raw = file.read_bytes()
+                    parsed = A.parse_message(raw)
+                except Exception:
+                    counts['fail'] += 1
+                    continue
+                if not args.all and parsed['date_local'][:10] < start:
+                    continue
+                if H.is_us_inbound(parsed):
+                    consume(raw, parsed)
+                elif H.header_candidate(parsed):
+                    receipts.append(file)
+                else:
+                    counts['filtered'] += 1
+            for file in receipts:
+                raw = file.read_bytes()
+                consume(raw, A.parse_message(raw))
+        else:
+            counts['dup'] += sum(1 for row in rows if row['inbound'] and not args.history_only
+                                 and history.seen(row.get('message_id')) and ledger.seen(row.get('message_id')))
+            collect_correspondence(cfg, rows, history, consume, counts, '' if args.all else start,
+                                   None if args.history_only else ledger)
+        print(f"US 订单历史新增 {counts['history']} 封；读取失败 {counts['fail']} 封")
+        run_cases = build_cases(new_items, history) if not args.history_only else []
+
+    if args.history_only:
+        return int(bool(counts['fail']))
 
     cases_path = paths["cases"] / f"{day}.json"
     prev = {}
@@ -466,9 +465,9 @@ def main(argv=None) -> int:
             prev = json.loads(cases_path.read_text(encoding="utf-8"))
         except Exception:
             prev = {}
-    cases = merge_cases(prev.get("cases") or [], run_cases)
+    cases = merge_cases(prev.get('cases') or [], run_cases)
     new_total = int(prev.get("new_total_today") or 0) + counts["new"]
-    unclassified = (prev.get("unclassified") or []) + [
+    unclassified = (prev.get('unclassified') or []) + [
         {"date": m.get("arrived_local") or m["date_local"], "subject": m["subject"],
          "from_addr": m["from_addr"], "body": m["body_text"][:1500]}
         for m in left_over
@@ -485,9 +484,8 @@ def main(argv=None) -> int:
     report_path.write_text(render_report(day, start, cases, counts, left_over, new_total, scan),
                            encoding="utf-8")
 
-    ledger.log_run({"day": day, "window_start": start, "source": source, **counts})
+    ledger.log_run({"day": day, "window_start": start, "source": source, "history_enabled": True, **counts})
     ledger.save()
-    threads.save()
 
     # 草稿骨架按案件补齐（定时任务跑完 collect 就有东西可生成；重复调用是幂等的）
     if cases:
@@ -517,7 +515,7 @@ def main(argv=None) -> int:
               f" / 解析失败 {counts['fail']} 封")
         if cases:
             print(f"下一步：python scripts/reply.py init")
-    return 0
+    return int(bool(counts['fail']))
 
 
 if __name__ == "__main__":
